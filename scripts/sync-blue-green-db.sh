@@ -165,5 +165,10 @@ SQL
   touch "$RECOVERY_MARKER"
 fi
 
+# The nginx container resolves the `app` hostname when it starts. Stopping and
+# starting the app container may assign it a different address, so nginx must
+# be restarted as well or it can keep proxying to the stale address and return
+# 502 responses after the traffic switch.
 target_compose start app queue pgadmin
+target_compose restart nginx
 echo "Blue/green database synchronisation complete."

@@ -325,6 +325,21 @@ echo "[8d/10] Seeding baseline personal brand content ..."
 APP_UID="$APP_UID" APP_GID="$APP_GID" COMPOSE_PROJECT_NAME="app_${APP_SLUG}_$NEW" "${COMPOSE_BIN[@]}" exec -T app php artisan db:seed --class='App\Modules\PersonalBrand\Database\Seeders\BrandPlatformSeeder' --force
 APP_UID="$APP_UID" APP_GID="$APP_GID" COMPOSE_PROJECT_NAME="app_${APP_SLUG}_$NEW" "${COMPOSE_BIN[@]}" exec -T app php artisan optimize
 
+# Database synchronisation restarts the app and nginx containers. Verify the
+# final runtime topology, not only the pre-sync build, before routing traffic.
+echo "[8e/10] Verifying the post-synchronisation stack ..."
+ELAPSED=0
+until curl -sf "http://127.0.0.1:$NEW_PORT/api/health" > /dev/null 2>&1; do
+  if [[ $ELAPSED -ge $HEALTH_TIMEOUT ]]; then
+    echo "ERROR: Post-synchronisation health check timed out after ${HEALTH_TIMEOUT}s. Keeping $ACTIVE active." >&2
+    APP_UID="$APP_UID" APP_GID="$APP_GID" COMPOSE_PROJECT_NAME="app_${APP_SLUG}_$NEW" "${COMPOSE_BIN[@]}" logs --tail=100
+    exit 1
+  fi
+  sleep 2
+  ELAPSED=$((ELAPSED + 2))
+done
+echo "  ✓ $NEW stack is healthy after database synchronisation"
+
 # ─── Switch Caddy upstream ─────────────────────────────────────────────────────
 echo ""
 echo "[9/10] Switching Caddy to port $NEW_PORT ..."
