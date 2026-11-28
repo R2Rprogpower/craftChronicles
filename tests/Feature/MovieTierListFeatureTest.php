@@ -30,6 +30,8 @@ class MovieTierListFeatureTest extends TestCase
             ->assertOk()
             ->assertSee('Кино — (гуз)личный tier list', false)
             ->assertSee('Только просмотр', false)
+            ->assertSee('Случайный фильм', false)
+            ->assertSee("movies.filter(movie=>movie.tier==='unranked')", false)
             ->assertSee('data-can-edit="false"', false)
             ->assertSee('198.51.100.25', false)
             ->assertDontSee('+ Добавить фильм', false)
