@@ -43,6 +43,23 @@ Retention:
 
 - 14 days by default (`BACKUP_RETENTION_DAYS`)
 
+## Blue-green database consistency
+
+The blue and green compose projects use separate PostgreSQL volumes. Before a
+traffic switch, `scripts/deploy.sh` runs `scripts/sync-blue-green-db.sh` to copy
+the active database into the inactive color. Both databases are dumped to
+`/opt/app/backups` before the inactive database is replaced.
+
+The first deployment with this safeguard also performs a one-time Movie Tier
+List recovery: if the inactive color contains more movie records, only tiers
+and movies missing from the active payload are appended by stable ID. Existing
+active records are never overwritten. The marker
+`/opt/app/.movie-tier-list-recovered` prevents that historical merge from being
+repeated on later deploys.
+
+If synchronisation or recovery fails, deployment stops before Caddy switches
+traffic; the active color continues serving requests.
+
 ## Restore example
 
 ```bash
