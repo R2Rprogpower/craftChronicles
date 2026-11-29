@@ -51,16 +51,21 @@ Unauthenticated users are redirected to the existing `/login` page.
 - Local browser draft backup for temporary network failures.
 - IndexedDB-backed upload queue with stable UUID replay tokens, so a reload or
   temporary network failure can retry without creating duplicate attachments.
+- Files above 50 MB use resumable 4 MB chunks. The server reports received
+  parts, keeps incomplete sessions for 24 hours, and accepts at most 64 parts
+  and 250 MB per file.
 - Answered, draft, deferred, and skipped states.
 - Private uploads for JPEG, PNG, WebP, MP3, WAV, OGG, WebM, MP4, QuickTime video, and PDF.
 - Explicit browser microphone recording with a visible timer and stop control;
   the browser releases the microphone before private upload.
 - Per-person archive view across all answer attachments.
-- 50 MB application upload limit per file. Browser recordings use the same
-  validated private upload path and limit.
+- Direct uploads and browser recordings use the validated 50 MB private upload
+  path. Larger selected files use the resumable path up to 250 MB.
 - Private file download through an authenticated ownership check; uploads are not exposed through a public storage URL.
 - SHA-256 checksums are recorded at upload, included in export metadata and
   verified before download; corrupted originals fail closed with HTTP 409.
+- Resumable uploads create attachment metadata only after the assembled size,
+  SHA-256 and detected MIME type pass validation; repeated completion is safe.
 - Progress bar per person.
 - Responsive large-type interface intended for older users.
 - GEDCOM 5.5.1 UTF-8 and schema-versioned JSON downloads protected by the same
@@ -144,8 +149,9 @@ Playwright + axe on desktop and mobile.
 
 ## Known MVP limitations
 
-- Core dynamic metadata supports RU/UK/EN. The 1,002 author-edited question
-  texts and follow-ups still use an explicit Russian fallback.
+- Core dynamic metadata supports RU/UK/EN. Full editorial translations of the
+  1,002 question texts and follow-ups are explicitly post-MVP; until then they
+  use the documented Russian fallback.
 - New users can create a private account through the web registration page.
 - Browser microphone/camera recording is implemented locally and uses the same
   private upload validation as selected files.

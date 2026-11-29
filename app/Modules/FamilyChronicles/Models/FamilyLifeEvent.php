@@ -17,6 +17,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null $occurred_year
  * @property string $date_precision
  * @property string|null $place
+ * @property float|null $latitude
+ * @property float|null $longitude
  * @property string|null $description
  * @property string $confidence
  * @property-read \Illuminate\Database\Eloquent\Collection<int, FamilyPerson> $people
@@ -34,6 +36,8 @@ class FamilyLifeEvent extends Model
         'occurred_year',
         'date_precision',
         'place',
+        'latitude',
+        'longitude',
         'description',
         'confidence',
     ];
@@ -43,15 +47,21 @@ class FamilyLifeEvent extends Model
         return [
             'occurred_on' => 'date:Y-m-d',
             'occurred_year' => 'integer',
+            'latitude' => 'float',
+            'longitude' => 'float',
         ];
     }
 
     /** @return BelongsToMany<FamilyPerson, $this> */
     public function people(): BelongsToMany
     {
-        return $this->belongsToMany(FamilyPerson::class, 'family_life_event_people')
-            ->withPivot(['role'])
+        $relation = $this->belongsToMany(FamilyPerson::class, 'family_life_event_people')
+            ->withPivot(['user_id', 'role'])
             ->withTimestamps();
+
+        return ! $this->exists
+            ? $relation
+            : $relation->withPivotValue('user_id', $this->user_id);
     }
 
     /** @return HasMany<FamilyClaim, $this> */

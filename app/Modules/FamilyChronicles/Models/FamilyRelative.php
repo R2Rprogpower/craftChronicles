@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $relationship
  * @property string|null $name
  * @property int|null $birth_year
+ * @property-read FamilyPerson $person
  */
 class FamilyRelative extends Model
 {

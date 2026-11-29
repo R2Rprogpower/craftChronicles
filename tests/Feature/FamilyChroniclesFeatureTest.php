@@ -15,6 +15,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
+use ZipArchive;
 
 class FamilyChroniclesFeatureTest extends TestCase
 {
@@ -193,6 +194,141 @@ class FamilyChroniclesFeatureTest extends TestCase
 
         $this->assertDatabaseCount('biography_attachments', 1);
         $this->assertCount(1, Storage::disk('local')->allFiles('family-chronicles'));
+    }
+
+    public function test_large_attachment_can_resume_chunk_upload_and_complete_idempotently(): void
+    {
+        Storage::fake('local');
+        $user = User::factory()->create();
+        $person = FamilyPerson::query()->create([
+            'user_id' => $user->id,
+            'name' => 'Хранитель архива',
+            'locale' => 'ru',
+        ]);
+        $answer = $this->createBiographyAnswer($user, $person);
+        $token = '4fc9c67a-0173-4d9c-b0ce-848bfa70beef';
+        $contents = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n";
+        $chunks = [substr($contents, 0, 24), substr($contents, 24)];
+
+        $started = $this->actingAs($user)->postJson("/family-chronicles/answers/{$answer->id}/uploads", [
+            'upload_token' => $token,
+            'original_name' => 'family-archive.pdf',
+            'mime_type' => 'application/pdf',
+            'size' => strlen($contents),
+            'total_chunks' => count($chunks),
+            'sha256' => hash('sha256', $contents),
+        ])->assertCreated()->assertJsonPath('upload.received_chunks', []);
+        $uploadId = (int) $started->json('upload.id');
+
+        $outsider = User::factory()->create();
+        $this->actingAs($outsider)->postJson("/family-chronicles/uploads/{$uploadId}/chunks/0", [
+            'chunk' => UploadedFile::fake()->createWithContent('private.part', $chunks[0]),
+        ])->assertNotFound();
+        $this->actingAs($outsider)
+            ->postJson("/family-chronicles/uploads/{$uploadId}/complete")
+            ->assertNotFound();
+
+        $this->actingAs($user)->postJson("/family-chronicles/uploads/{$uploadId}/chunks/1", [
+            'chunk' => UploadedFile::fake()->createWithContent('chunk-1.part', $chunks[1]),
+        ])->assertOk()->assertJsonPath('upload.received_chunks', [1]);
+
+        $this->actingAs($user)->postJson("/family-chronicles/answers/{$answer->id}/uploads", [
+            'upload_token' => $token,
+            'original_name' => 'family-archive.pdf',
+            'mime_type' => 'application/pdf',
+            'size' => strlen($contents),
+            'total_chunks' => count($chunks),
+            'sha256' => hash('sha256', $contents),
+        ])->assertOk()->assertJsonPath('upload.received_chunks', [1]);
+
+        $this->actingAs($user)->postJson("/family-chronicles/uploads/{$uploadId}/chunks/0", [
+            'chunk' => UploadedFile::fake()->createWithContent('chunk-0.part', $chunks[0]),
+        ])->assertOk()->assertJsonPath('upload.received_chunks', [0, 1]);
+
+        $completed = $this->actingAs($user)
+            ->postJson("/family-chronicles/uploads/{$uploadId}/complete")
+            ->assertCreated()
+            ->assertJsonPath('attachment.name', 'family-archive.pdf')
+            ->assertJsonPath('attachment.sha256', hash('sha256', $contents));
+        $attachmentId = (int) $completed->json('attachment.id');
+
+        $this->actingAs($user)
+            ->postJson("/family-chronicles/uploads/{$uploadId}/complete")
+            ->assertOk()
+            ->assertJsonPath('replayed', true)
+            ->assertJsonPath('attachment.id', $attachmentId);
+
+        $path = (string) BiographyAttachment::query()->findOrFail($attachmentId)->path;
+        $this->assertSame($contents, Storage::disk('local')->get($path));
+        Storage::disk('local')->assertMissing("family-chronicles/uploads/{$user->id}/{$token}/0.part");
+        $this->assertDatabaseCount('biography_attachments', 1);
+    }
+
+    public function test_audio_transcript_can_be_reviewed_and_exported_without_changing_original(): void
+    {
+        $user = User::factory()->create();
+        $person = FamilyPerson::query()->create([
+            'user_id' => $user->id,
+            'name' => 'Интервьюируемый',
+            'locale' => 'ru',
+        ]);
+        $answer = $this->createBiographyAnswer($user, $person);
+        $attachment = $this->createBiographyAttachment($user, $answer, 'interview.webm');
+        $attachment->update(['mime_type' => 'audio/webm']);
+
+        $this->actingAs($user)
+            ->patchJson("/family-chronicles/attachments/{$attachment->id}", [
+                'caption' => 'Интервью дома',
+                'transcript' => 'Проверенная человеком расшифровка.',
+                'transcript_language' => 'ru',
+                'transcript_status' => 'reviewed',
+            ])
+            ->assertOk()
+            ->assertJsonPath('attachment.transcript_status', 'reviewed');
+
+        $this->actingAs($user)
+            ->get("/family-chronicles/people/{$person->id}/exports/json")
+            ->assertOk()
+            ->assertJsonPath('answers.0.attachments.0.transcript', 'Проверенная человеком расшифровка.')
+            ->assertJsonPath('answers.0.attachments.0.transcript_language', 'ru')
+            ->assertJsonPath('answers.0.attachments.0.transcript_status', 'reviewed');
+    }
+
+    public function test_event_coordinates_are_private_validated_and_returned_for_local_map(): void
+    {
+        $user = User::factory()->create();
+        $person = FamilyPerson::query()->create([
+            'user_id' => $user->id,
+            'name' => 'Путешественник',
+            'locale' => 'ru',
+        ]);
+
+        $this->actingAs($user)->postJson('/family-chronicles/events', [
+            'title' => 'Переезд в Киев',
+            'event_type' => 'relocation',
+            'date_precision' => 'year',
+            'occurred_year' => 2005,
+            'place' => 'Киев',
+            'latitude' => 50.4501,
+            'longitude' => 30.5234,
+            'confidence' => 'certain',
+            'people' => [['id' => $person->id, 'role' => 'участник']],
+        ])->assertCreated();
+
+        $this->actingAs($user)
+            ->getJson("/family-chronicles/research?person_id={$person->id}")
+            ->assertOk()
+            ->assertJsonPath('events.0.latitude', 50.4501)
+            ->assertJsonPath('events.0.longitude', 30.5234);
+
+        $this->actingAs($user)->postJson('/family-chronicles/events', [
+            'title' => 'Неполная точка',
+            'event_type' => 'other',
+            'date_precision' => 'unknown',
+            'latitude' => 50.4501,
+            'confidence' => 'uncertain',
+            'people' => [['id' => $person->id]],
+        ])->assertUnprocessable()->assertJsonValidationErrors('longitude');
     }
 
     public function test_question_bank_is_large_and_avoids_future_life_stages(): void
@@ -657,6 +793,57 @@ class FamilyChroniclesFeatureTest extends TestCase
 
         $this->actingAs($outsider)
             ->get("/family-chronicles/people/{$son->id}/exports/gedcom")
+            ->assertNotFound();
+    }
+
+    public function test_owner_can_download_self_contained_archive_with_verified_originals(): void
+    {
+        Storage::fake('local');
+        $owner = User::factory()->create();
+        $outsider = User::factory()->create();
+        $person = FamilyPerson::query()->create([
+            'user_id' => $owner->id,
+            'name' => 'Тамара',
+            'birth_year' => 1955,
+            'locale' => 'ru',
+        ]);
+        $answer = $this->createBiographyAnswer($owner, $person);
+        $answer->update(['status' => 'answered', 'text' => 'Семейное воспоминание.']);
+        $contents = 'original family photograph';
+        $path = "family-chronicles/{$owner->id}/{$person->id}/photo.jpg";
+        Storage::disk('local')->put($path, $contents);
+        $attachment = BiographyAttachment::query()->create([
+            'user_id' => $owner->id,
+            'biography_answer_id' => $answer->id,
+            'original_name' => 'Семейное фото.jpg',
+            'path' => $path,
+            'mime_type' => 'image/jpeg',
+            'size' => strlen($contents),
+            'sha256' => hash('sha256', $contents),
+            'caption' => 'Подписанный оригинал',
+        ]);
+
+        $response = $this->actingAs($owner)
+            ->get("/family-chronicles/people/{$person->id}/exports/archive")
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/zip');
+
+        $archivePath = $response->baseResponse->getFile()->getPathname();
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($archivePath) === true);
+        $this->assertNotFalse($zip->locateName('biography.html'));
+        $this->assertNotFalse($zip->locateName('data/biography.json'));
+        $this->assertNotFalse($zip->locateName('data/family-tree.ged'));
+        $this->assertNotFalse($zip->locateName('README.txt'));
+        $manifest = json_decode((string) $zip->getFromName('manifest.json'), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertFalse($manifest['medical_records_included']);
+        $mediaEntry = collect($manifest['entries'])->firstWhere('attachment_id', $attachment->id);
+        $this->assertSame(hash('sha256', $contents), $mediaEntry['sha256']);
+        $this->assertSame($contents, $zip->getFromName($mediaEntry['path']));
+        $zip->close();
+
+        $this->actingAs($outsider)
+            ->get("/family-chronicles/people/{$person->id}/exports/archive")
             ->assertNotFound();
     }
 

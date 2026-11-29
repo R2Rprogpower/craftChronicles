@@ -8,11 +8,13 @@ use App\Http\Controllers\Controller;
 use App\Modules\FamilyChronicles\Models\BiographyAnswer;
 use App\Modules\FamilyChronicles\Models\BiographyAttachment;
 use App\Modules\FamilyChronicles\Models\BiographyDailyQuestion;
+use App\Modules\FamilyChronicles\Models\BiographyUploadSession;
 use App\Modules\FamilyChronicles\Models\FamilyPerson;
 use App\Modules\FamilyChronicles\Models\FamilyRelationship;
 use App\Modules\FamilyChronicles\Models\FamilyRelative;
 use App\Modules\FamilyChronicles\Services\FamilyChroniclesLocalization;
 use App\Modules\FamilyChronicles\Services\FamilyRelationshipService;
+use App\Modules\FamilyChronicles\Services\FamilyWorkspaceAccess;
 use App\Modules\FamilyChronicles\Services\QuestionBank;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
@@ -23,12 +25,21 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\File\File as SymfonyFile;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class FamilyChroniclesController extends Controller
 {
+    /** @var list<string> */
+    private const ATTACHMENT_MIME_TYPES = [
+        'image/jpeg', 'image/png', 'image/webp', 'audio/mpeg', 'audio/wav', 'audio/ogg',
+        'audio/webm', 'audio/mp4', 'audio/x-m4a', 'video/mp4', 'video/webm',
+        'video/quicktime', 'application/pdf',
+    ];
+
     public function __construct(
         private readonly FamilyChroniclesLocalization $localization,
+        private readonly FamilyWorkspaceAccess $workspaceAccess,
     ) {}
 
     /** @var array<string, string> */
@@ -61,9 +72,8 @@ class FamilyChroniclesController extends Controller
         ]);
 
         /** @var Collection<int, FamilyPerson> $people */
-        $people = FamilyPerson::query()
+        $people = $this->workspaceAccess->accessiblePeople($request->user())
             ->with('relatives')
-            ->where('user_id', $request->user()->id)
             ->orderBy('name')
             ->get();
 
@@ -81,7 +91,7 @@ class FamilyChroniclesController extends Controller
             $locale = in_array($locale, ['ru', 'uk', 'en'], true) ? $locale : 'ru';
 
             return response()->json([
-                'people' => $people,
+                'people' => $this->peoplePayload($request, $people),
                 'active_person_id' => null,
                 'questions' => [],
                 'answers' => [],
@@ -124,7 +134,6 @@ class FamilyChroniclesController extends Controller
         /** @var Collection<int, BiographyAnswer> $answers */
         $answers = BiographyAnswer::query()
             ->with('attachments')
-            ->where('user_id', $request->user()->id)
             ->where('family_person_id', $person->id)
             ->whereIn('question_key', $questionKeys)
             ->get();
@@ -135,7 +144,7 @@ class FamilyChroniclesController extends Controller
         $total = count($questions);
 
         return response()->json([
-            'people' => $people,
+            'people' => $this->peoplePayload($request, $people),
             'active_person_id' => $person->id,
             'questions' => $questions,
             'answers' => $answers->mapWithKeys(fn (BiographyAnswer $answer): array => [
@@ -154,6 +163,7 @@ class FamilyChroniclesController extends Controller
                 'total' => $total,
                 'percent' => $total === 0 ? 0 : (int) round(($answered / $total) * 100),
             ],
+            'permissions' => $this->personPermissions($request, $person),
         ]);
     }
 
@@ -161,20 +171,53 @@ class FamilyChroniclesController extends Controller
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
+            'first_name' => ['nullable', 'string', 'max:120'],
+            'middle_name' => ['nullable', 'string', 'max:120'],
+            'last_name' => ['nullable', 'string', 'max:120'],
+            'maiden_name' => ['nullable', 'string', 'max:120'],
+            'previous_names' => ['nullable', 'array', 'max:20'],
+            'previous_names.*' => ['string', 'max:120'],
+            'alternative_names' => ['nullable', 'array', 'max:30'],
+            'alternative_names.*' => ['string', 'max:120'],
             'birth_year' => ['nullable', 'integer', 'min:1900', 'max:'.now()->year],
             'birth_date' => ['nullable', 'date', 'before_or_equal:today'],
             'relationship' => ['nullable', 'string', 'max:80'],
             'gender' => ['nullable', Rule::in(['female', 'male', 'other', 'unspecified'])],
             'birth_place' => ['nullable', 'string', 'max:160'],
+            'death_date' => ['nullable', 'date', 'before_or_equal:today'],
+            'death_place' => ['nullable', 'string', 'max:160'],
+            'burial_place' => ['nullable', 'string', 'max:200'],
             'residence' => ['nullable', 'string', 'max:160'],
             'occupation' => ['nullable', 'string', 'max:160'],
+            'languages' => ['nullable', 'array', 'max:20'],
+            'languages.*' => ['string', 'max:80'],
+            'citizenship' => ['nullable', 'string', 'max:160'],
             'profile_notes' => ['nullable', 'string', 'max:5000'],
             'relatives_complete' => ['nullable', 'boolean'],
             'locale' => ['nullable', Rule::in(['ru', 'uk', 'en'])],
+            'family_workspace_id' => ['nullable', 'integer'],
+            'visibility' => ['nullable', Rule::in(['private', 'workspace'])],
         ]);
+
+        if (($validated['visibility'] ?? 'private') === 'workspace') {
+            $workspaceId = (int) ($validated['family_workspace_id'] ?? 0);
+            $membership = $this->workspaceAccess->membership($request->user(), $workspaceId);
+            abort_unless($membership !== null && in_array($membership->role, [
+                FamilyWorkspaceAccess::OWNER,
+                FamilyWorkspaceAccess::ADMIN,
+                FamilyWorkspaceAccess::CONTRIBUTOR,
+            ], true), 404);
+        }
 
         if (! empty($validated['birth_date'])) {
             $validated['birth_year'] = (int) substr($validated['birth_date'], 0, 4);
+        }
+        if (! empty($validated['death_date'])) {
+            $validated['death_year'] = (int) substr($validated['death_date'], 0, 4);
+        }
+
+        if (empty($validated['family_workspace_id'])) {
+            $validated['family_workspace_id'] = $this->workspaceAccess->ensurePersonalWorkspace($request->user())->id;
         }
 
         $person = FamilyPerson::query()->create([
@@ -182,6 +225,7 @@ class FamilyChroniclesController extends Controller
             'user_id' => $request->user()->id,
             'locale' => $validated['locale'] ?? 'ru',
             'relatives_complete' => $validated['relatives_complete'] ?? false,
+            'visibility' => $validated['visibility'] ?? 'private',
         ]);
 
         $person->load('relatives');
@@ -191,16 +235,30 @@ class FamilyChroniclesController extends Controller
 
     public function updatePerson(Request $request, FamilyPerson $person): JsonResponse
     {
-        abort_unless($person->user_id === $request->user()->id, 404);
+        abort_unless($this->workspaceAccess->canEditPerson($request->user(), $person), 404);
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
+            'first_name' => ['nullable', 'string', 'max:120'],
+            'middle_name' => ['nullable', 'string', 'max:120'],
+            'last_name' => ['nullable', 'string', 'max:120'],
+            'maiden_name' => ['nullable', 'string', 'max:120'],
+            'previous_names' => ['nullable', 'array', 'max:20'],
+            'previous_names.*' => ['string', 'max:120'],
+            'alternative_names' => ['nullable', 'array', 'max:30'],
+            'alternative_names.*' => ['string', 'max:120'],
             'birth_date' => ['nullable', 'date', 'before_or_equal:today'],
             'relationship' => ['nullable', 'string', 'max:80'],
             'gender' => ['nullable', Rule::in(['female', 'male', 'other', 'unspecified'])],
             'birth_place' => ['nullable', 'string', 'max:160'],
+            'death_date' => ['nullable', 'date', 'before_or_equal:today'],
+            'death_place' => ['nullable', 'string', 'max:160'],
+            'burial_place' => ['nullable', 'string', 'max:200'],
             'residence' => ['nullable', 'string', 'max:160'],
             'occupation' => ['nullable', 'string', 'max:160'],
+            'languages' => ['nullable', 'array', 'max:20'],
+            'languages.*' => ['string', 'max:80'],
+            'citizenship' => ['nullable', 'string', 'max:160'],
             'profile_notes' => ['nullable', 'string', 'max:5000'],
             'locale' => ['nullable', Rule::in(['ru', 'uk', 'en'])],
             'relatives_complete' => ['required', 'boolean'],
@@ -209,6 +267,9 @@ class FamilyChroniclesController extends Controller
         $validated['birth_year'] = ! empty($validated['birth_date'])
             ? (int) substr($validated['birth_date'], 0, 4)
             : $person->birth_year;
+        $validated['death_year'] = ! empty($validated['death_date'])
+            ? (int) substr($validated['death_date'], 0, 4)
+            : null;
 
         $person->update($validated);
         $person->load('relatives');
@@ -218,7 +279,7 @@ class FamilyChroniclesController extends Controller
 
     public function storeRelative(Request $request, FamilyPerson $person): JsonResponse
     {
-        abort_unless($person->user_id === $request->user()->id, 404);
+        abort_unless($this->workspaceAccess->canEditPerson($request->user(), $person), 404);
 
         $validated = $request->validate([
             'relationship' => ['required', Rule::in(array_keys(self::RELATIONSHIP_TYPES))],
@@ -228,7 +289,7 @@ class FamilyChroniclesController extends Controller
 
         $relative = FamilyRelative::query()->create([
             ...$validated,
-            'user_id' => $request->user()->id,
+            'user_id' => $person->user_id,
             'family_person_id' => $person->id,
         ]);
 
@@ -237,7 +298,8 @@ class FamilyChroniclesController extends Controller
 
     public function destroyRelative(Request $request, FamilyRelative $relative): JsonResponse
     {
-        abort_unless($relative->user_id === $request->user()->id, 404);
+        $relative->load('person');
+        abort_unless($this->workspaceAccess->canEditPerson($request->user(), $relative->person), 404);
         $relative->delete();
 
         return response()->json(['message' => 'Родственник удалён']);
@@ -248,7 +310,7 @@ class FamilyChroniclesController extends Controller
         FamilyPerson $person,
         FamilyRelationshipService $relationshipService,
     ): JsonResponse {
-        abort_unless($person->user_id === $request->user()->id, 404);
+        abort_unless($this->workspaceAccess->canEditPerson($request->user(), $person), 404);
 
         $validated = $request->validate([
             'related_person_id' => ['required', 'integer'],
@@ -263,14 +325,14 @@ class FamilyChroniclesController extends Controller
         }
 
         $pairKey = FamilyRelationship::pairKey($person->id, $relatedPerson->id);
-        if (FamilyRelationship::query()->where('user_id', $request->user()->id)->where('pair_key', $pairKey)->exists()) {
+        if (FamilyRelationship::query()->where('pair_key', $pairKey)->exists()) {
             throw ValidationException::withMessages([
                 'related_person_id' => 'Эти люди уже связаны. Удалите или измените существующую связь.',
             ]);
         }
 
         $relationship = FamilyRelationship::query()->create([
-            'user_id' => $request->user()->id,
+            'user_id' => $person->user_id,
             'family_person_id' => $person->id,
             'related_person_id' => $relatedPerson->id,
             'pair_key' => $pairKey,
@@ -289,7 +351,8 @@ class FamilyChroniclesController extends Controller
         FamilyRelationship $relationship,
         FamilyRelationshipService $relationshipService,
     ): JsonResponse {
-        abort_unless($relationship->user_id === $request->user()->id, 404);
+        $relationship->load('person');
+        abort_unless($this->workspaceAccess->canEditPerson($request->user(), $relationship->person), 404);
 
         $validated = $request->validate([
             'perspective_person_id' => ['required', 'integer'],
@@ -322,7 +385,8 @@ class FamilyChroniclesController extends Controller
 
     public function destroyRelationship(Request $request, FamilyRelationship $relationship): JsonResponse
     {
-        abort_unless($relationship->user_id === $request->user()->id, 404);
+        $relationship->load('person');
+        abort_unless($this->workspaceAccess->canEditPerson($request->user(), $relationship->person), 404);
         $relationship->delete();
 
         return response()->json(['message' => 'Связь удалена']);
@@ -331,14 +395,16 @@ class FamilyChroniclesController extends Controller
     public function graph(Request $request): JsonResponse
     {
         /** @var Collection<int, FamilyPerson> $people */
-        $people = FamilyPerson::query()
-            ->where('user_id', $request->user()->id)
+        $people = $this->workspaceAccess->accessiblePeople($request->user())
             ->orderBy('name')
             ->get();
         /** @var Collection<int, FamilyRelationship> $relationships */
         $relationships = FamilyRelationship::query()
             ->with(['person', 'relatedPerson'])
-            ->where('user_id', $request->user()->id)
+            ->where(function ($query) use ($people): void {
+                $ids = $people->pluck('id');
+                $query->whereIn('family_person_id', $ids)->whereIn('related_person_id', $ids);
+            })
             ->orderBy('id')
             ->get();
 
@@ -382,7 +448,7 @@ class FamilyChroniclesController extends Controller
                 'question_key' => $validated['question_key'],
             ],
             [
-                'user_id' => $request->user()->id,
+                'user_id' => $person->user_id,
                 'status' => $validated['status'],
                 'text' => $validated['text'] ?? null,
                 'answered_at' => $validated['status'] === 'answered' ? now() : null,
@@ -406,14 +472,13 @@ class FamilyChroniclesController extends Controller
                 'required',
                 'file',
                 'max:51200',
-                'mimetypes:image/jpeg,image/png,image/webp,audio/mpeg,audio/wav,audio/ogg,audio/webm,audio/mp4,audio/x-m4a,video/mp4,video/webm,video/quicktime,application/pdf',
+                'mimetypes:'.implode(',', self::ATTACHMENT_MIME_TYPES),
             ],
             'caption' => ['nullable', 'string', 'max:500'],
         ]);
 
         if (! empty($validated['upload_token'])) {
             $existing = BiographyAttachment::query()
-                ->where('user_id', $request->user()->id)
                 ->where('biography_answer_id', $answer->id)
                 ->where('upload_token', $validated['upload_token'])
                 ->first();
@@ -429,13 +494,13 @@ class FamilyChroniclesController extends Controller
         $sha256 = hash_file('sha256', $file->getRealPath());
         $extension = strtolower($file->getClientOriginalExtension() ?: $file->extension() ?: 'bin');
         $path = $file->storeAs(
-            "family-chronicles/{$request->user()->id}/{$answer->family_person_id}",
+            "family-chronicles/{$answer->user_id}/{$answer->family_person_id}",
             Str::uuid()->toString().".{$extension}",
             'local',
         );
 
         $attachment = BiographyAttachment::query()->create([
-            'user_id' => $request->user()->id,
+            'user_id' => $answer->user_id,
             'biography_answer_id' => $answer->id,
             'upload_token' => $validated['upload_token'] ?? null,
             'original_name' => mb_substr($file->getClientOriginalName(), 0, 255),
@@ -449,9 +514,149 @@ class FamilyChroniclesController extends Controller
         return response()->json(['attachment' => $this->attachmentPayload($attachment)], 201);
     }
 
+    public function startChunkedUpload(Request $request, BiographyAnswer $answer): JsonResponse
+    {
+        $this->assertOwnedAnswer($request, $answer);
+        $validated = $request->validate([
+            'upload_token' => ['required', 'uuid'],
+            'original_name' => ['required', 'string', 'max:255'],
+            'mime_type' => ['required', Rule::in(self::ATTACHMENT_MIME_TYPES)],
+            'size' => ['required', 'integer', 'min:1', 'max:262144000'],
+            'total_chunks' => ['required', 'integer', 'min:1', 'max:64'],
+            'sha256' => ['nullable', 'regex:/^[a-f0-9]{64}$/'],
+        ]);
+
+        $session = BiographyUploadSession::query()->where('upload_token', $validated['upload_token'])->first();
+        if ($session !== null) {
+            abort_unless((int) $session->biography_answer_id === (int) $answer->id, 404);
+            if ($session->completed_at === null && $session->expires_at->isPast()) {
+                Storage::disk('local')->deleteDirectory($this->chunkDirectory($session));
+                $session->delete();
+                $session = null;
+            }
+        }
+        if ($session !== null) {
+            abort_if(
+                $session->original_name !== $validated['original_name']
+                || $session->mime_type !== $validated['mime_type']
+                || $session->size !== (int) $validated['size']
+                || $session->total_chunks !== (int) $validated['total_chunks']
+                || $session->expected_sha256 !== ($validated['sha256'] ?? null),
+                409,
+                'Параметры возобновляемой загрузки не совпадают.',
+            );
+
+            return response()->json(['upload' => $this->uploadSessionPayload($session->load('attachment')), 'replayed' => true]);
+        }
+
+        $session = BiographyUploadSession::query()->create([
+            'upload_token' => $validated['upload_token'],
+            'user_id' => $answer->user_id,
+            'biography_answer_id' => $answer->id,
+            'original_name' => $validated['original_name'],
+            'mime_type' => $validated['mime_type'],
+            'size' => $validated['size'],
+            'total_chunks' => $validated['total_chunks'],
+            'received_chunks' => [],
+            'expected_sha256' => $validated['sha256'] ?? null,
+            'expires_at' => now()->addDay(),
+        ]);
+
+        return response()->json(['upload' => $this->uploadSessionPayload($session)], 201);
+    }
+
+    public function storeUploadChunk(Request $request, BiographyUploadSession $upload, int $index): JsonResponse
+    {
+        $upload->load('answer');
+        $this->assertOwnedAnswer($request, $upload->answer);
+        if ($upload->completed_at !== null) {
+            return response()->json(['upload' => $this->uploadSessionPayload($upload->load('attachment')), 'replayed' => true]);
+        }
+        abort_if($upload->expires_at->isPast(), 410, 'Срок загрузки истёк.');
+        abort_if($index < 0 || $index >= $upload->total_chunks, 422, 'Неверный номер части.');
+        $validated = $request->validate(['chunk' => ['required', 'file', 'max:6144']]);
+
+        $validated['chunk']->storeAs($this->chunkDirectory($upload), "{$index}.part", 'local');
+        $received = array_values(array_unique([...$upload->received_chunks, $index]));
+        sort($received);
+        $upload->update(['received_chunks' => $received, 'expires_at' => now()->addDay()]);
+
+        return response()->json(['upload' => $this->uploadSessionPayload($upload->fresh())]);
+    }
+
+    public function completeChunkedUpload(Request $request, BiographyUploadSession $upload): JsonResponse
+    {
+        $upload->load(['answer', 'attachment']);
+        $this->assertOwnedAnswer($request, $upload->answer);
+        if ($upload->attachment !== null) {
+            return response()->json(['attachment' => $this->attachmentPayload($upload->attachment), 'replayed' => true]);
+        }
+        abort_if($upload->expires_at->isPast(), 410, 'Срок загрузки истёк.');
+        $expectedIndexes = range(0, $upload->total_chunks - 1);
+        abort_if($upload->received_chunks !== $expectedIndexes, 409, 'Получены не все части файла.');
+
+        /** @var FilesystemAdapter $disk */
+        $disk = Storage::disk('local');
+        $extension = strtolower(pathinfo($upload->original_name, PATHINFO_EXTENSION) ?: 'bin');
+        $finalPath = "family-chronicles/{$upload->user_id}/{$upload->answer->family_person_id}/".Str::uuid().".{$extension}";
+        $disk->makeDirectory(dirname($finalPath));
+        $output = fopen($disk->path($finalPath), 'wb');
+        abort_if($output === false, 500, 'Не удалось собрать файл.');
+
+        try {
+            foreach ($expectedIndexes as $index) {
+                $chunkPath = $this->chunkDirectory($upload)."/{$index}.part";
+                abort_unless($disk->exists($chunkPath), 409, 'Часть файла отсутствует.');
+                $input = fopen($disk->path($chunkPath), 'rb');
+                abort_if($input === false, 500, 'Не удалось прочитать часть файла.');
+                stream_copy_to_stream($input, $output);
+                fclose($input);
+            }
+        } catch (\Throwable $exception) {
+            fclose($output);
+            $disk->delete($finalPath);
+            throw $exception;
+        }
+        fclose($output);
+
+        $actualSize = $disk->size($finalPath);
+        $actualSha256 = hash_file('sha256', $disk->path($finalPath));
+        if ($actualSize !== $upload->size || $actualSha256 === false
+            || ($upload->expected_sha256 !== null && ! hash_equals($upload->expected_sha256, $actualSha256))) {
+            $disk->delete($finalPath);
+            abort(409, 'Размер или контрольная сумма собранного файла не совпадает.');
+        }
+        $actualMimeType = (new SymfonyFile($disk->path($finalPath)))->getMimeType();
+        if ($actualMimeType === null || ! in_array($actualMimeType, self::ATTACHMENT_MIME_TYPES, true)) {
+            $disk->delete($finalPath);
+            abort(422, 'Тип собранного файла не поддерживается.');
+        }
+
+        try {
+            $attachment = BiographyAttachment::query()->create([
+                'user_id' => $upload->user_id,
+                'biography_answer_id' => $upload->biography_answer_id,
+                'upload_token' => $upload->upload_token,
+                'original_name' => $upload->original_name,
+                'path' => $finalPath,
+                'mime_type' => $actualMimeType,
+                'size' => $actualSize,
+                'sha256' => $actualSha256,
+            ]);
+        } catch (\Throwable $exception) {
+            $disk->delete($finalPath);
+            throw $exception;
+        }
+
+        $upload->update(['biography_attachment_id' => $attachment->id, 'completed_at' => now()]);
+        $disk->deleteDirectory($this->chunkDirectory($upload));
+
+        return response()->json(['attachment' => $this->attachmentPayload($attachment)], 201);
+    }
+
     public function destroyAttachment(Request $request, BiographyAttachment $attachment): JsonResponse
     {
-        abort_unless($attachment->user_id === $request->user()->id, 404);
+        $this->assertAccessibleAttachment($request, $attachment, true);
         /** @var FilesystemAdapter $disk */
         $disk = Storage::disk('local');
         $disk->delete($attachment->path);
@@ -462,15 +667,40 @@ class FamilyChroniclesController extends Controller
 
     public function updateAttachment(Request $request, BiographyAttachment $attachment): JsonResponse
     {
-        abort_unless($attachment->user_id === $request->user()->id, 404);
+        $this->assertAccessibleAttachment($request, $attachment, true);
         $validated = $request->validate([
             'caption' => ['nullable', 'string', 'max:500'],
+            'transcript' => ['nullable', 'string', 'max:500000'],
+            'transcript_language' => ['nullable', 'string', 'max:12'],
+            'transcript_status' => ['nullable', Rule::in(['none', 'draft', 'reviewed'])],
         ]);
-        $attachment->update([
-            'caption' => isset($validated['caption']) && trim($validated['caption']) !== ''
+        $updates = [];
+        if (array_key_exists('caption', $validated)) {
+            $updates['caption'] = isset($validated['caption']) && trim($validated['caption']) !== ''
                 ? trim($validated['caption'])
-                : null,
-        ]);
+                : null;
+        }
+        if (array_key_exists('transcript', $validated)) {
+            $updates['transcript'] = isset($validated['transcript']) && trim($validated['transcript']) !== ''
+                ? trim($validated['transcript'])
+                : null;
+        }
+        if (array_key_exists('transcript_language', $validated)) {
+            $updates['transcript_language'] = isset($validated['transcript_language']) && trim($validated['transcript_language']) !== ''
+                ? mb_strtolower(trim($validated['transcript_language']))
+                : null;
+        }
+        if (array_key_exists('transcript_status', $validated)) {
+            $updates['transcript_status'] = $validated['transcript_status'];
+        }
+        if (array_key_exists('transcript', $updates)) {
+            if ($updates['transcript'] === null) {
+                $updates['transcript_status'] = 'none';
+            } elseif (($updates['transcript_status'] ?? $attachment->transcript_status) === 'none') {
+                $updates['transcript_status'] = 'draft';
+            }
+        }
+        $attachment->update($updates);
 
         return response()->json([
             'message' => 'Описание файла сохранено',
@@ -480,7 +710,7 @@ class FamilyChroniclesController extends Controller
 
     public function downloadAttachment(Request $request, BiographyAttachment $attachment): StreamedResponse
     {
-        abort_unless($attachment->user_id === $request->user()->id, 404);
+        $this->assertAccessibleAttachment($request, $attachment, false);
         /** @var FilesystemAdapter $disk */
         $disk = Storage::disk('local');
         abort_unless($disk->exists($attachment->path), 404);
@@ -498,10 +728,12 @@ class FamilyChroniclesController extends Controller
     /** @return list<array<string, mixed>> */
     private function relationshipsForPerson(Request $request, FamilyPerson $person): array
     {
+        $accessibleIds = $this->workspaceAccess->accessiblePeople($request->user())->pluck('id');
         /** @var Collection<int, FamilyRelationship> $relationships */
         $relationships = FamilyRelationship::query()
             ->with(['person', 'relatedPerson'])
-            ->where('user_id', $request->user()->id)
+            ->whereIn('family_person_id', $accessibleIds)
+            ->whereIn('related_person_id', $accessibleIds)
             ->where(static function ($query) use ($person): void {
                 $query->where('family_person_id', $person->id)
                     ->orWhere('related_person_id', $person->id);
@@ -540,14 +772,56 @@ class FamilyChroniclesController extends Controller
 
     private function ownedPerson(Request $request, int $personId): FamilyPerson
     {
-        return FamilyPerson::query()
-            ->where('user_id', $request->user()->id)
-            ->findOrFail($personId);
+        $person = FamilyPerson::query()->findOrFail($personId);
+        abort_unless($this->workspaceAccess->canEditPerson($request->user(), $person), 404);
+
+        return $person;
     }
 
     private function assertOwnedAnswer(Request $request, BiographyAnswer $answer): void
     {
-        abort_unless($answer->user_id === $request->user()->id, 404);
+        $answer->load('person');
+        abort_unless($this->workspaceAccess->canEditPerson($request->user(), $answer->person), 404);
+    }
+
+    private function assertAccessibleAttachment(Request $request, BiographyAttachment $attachment, bool $write): void
+    {
+        $attachment->load('answer.person');
+        $person = $attachment->answer->person;
+        abort_unless(
+            $write
+                ? $this->workspaceAccess->canEditPerson($request->user(), $person)
+                : $this->workspaceAccess->canReadPerson($request->user(), $person),
+            404,
+        );
+    }
+
+    /** @param Collection<int, FamilyPerson> $people
+     * @return list<array<string, mixed>>
+     */
+    private function peoplePayload(Request $request, Collection $people): array
+    {
+        return $people->map(function (FamilyPerson $person) use ($request): array {
+            $payload = $person->toArray();
+            unset($payload['user_id']);
+
+            return [
+                ...$payload,
+                'permissions' => $this->personPermissions($request, $person),
+            ];
+        })->values()->all();
+    }
+
+    /** @return array{read:bool,edit:bool,research:bool,export:bool,role:?string} */
+    private function personPermissions(Request $request, FamilyPerson $person): array
+    {
+        return [
+            'read' => $this->workspaceAccess->canReadPerson($request->user(), $person),
+            'edit' => $this->workspaceAccess->canEditPerson($request->user(), $person),
+            'research' => $this->workspaceAccess->canResearchPerson($request->user(), $person),
+            'export' => (int) $person->user_id === (int) $request->user()->id,
+            'role' => $this->workspaceAccess->roleForPerson($request->user(), $person),
+        ];
     }
 
     /** @param list<array{key:string, category:string, category_label:string, stage:string, stage_label:string, text:string, requires:list<string>}> $questions
@@ -562,7 +836,7 @@ class FamilyChroniclesController extends Controller
         $date = now()->toDateString();
         /** @var BiographyDailyQuestion|null $existing */
         $existing = BiographyDailyQuestion::query()
-            ->where('user_id', $request->user()->id)
+            ->where('user_id', $person->user_id)
             ->where('family_person_id', $person->id)
             ->whereDate('question_date', $date)
             ->first();
@@ -581,11 +855,11 @@ class FamilyChroniclesController extends Controller
             $candidates = $questions;
         }
 
-        $seed = sprintf('%s:%d:%d', $date, $request->user()->id, $person->id);
+        $seed = sprintf('%s:%d:%d', $date, $person->user_id, $person->id);
         $index = abs((int) crc32($seed)) % count($candidates);
 
         return BiographyDailyQuestion::query()->create([
-            'user_id' => $request->user()->id,
+            'user_id' => $person->user_id,
             'family_person_id' => $person->id,
             'question_date' => $date,
             'question_key' => $candidates[$index]['key'],
@@ -615,7 +889,32 @@ class FamilyChroniclesController extends Controller
             'size' => $attachment->size,
             'sha256' => $attachment->sha256,
             'caption' => $attachment->caption,
+            'transcript' => $attachment->transcript,
+            'transcript_language' => $attachment->transcript_language,
+            'transcript_status' => $attachment->transcript_status,
             'download_url' => route('family-chronicles.attachments.download', $attachment, false),
         ];
+    }
+
+    /** @return array<string, mixed> */
+    private function uploadSessionPayload(BiographyUploadSession $upload): array
+    {
+        return [
+            'id' => $upload->id,
+            'upload_token' => $upload->upload_token,
+            'size' => $upload->size,
+            'total_chunks' => $upload->total_chunks,
+            'received_chunks' => $upload->received_chunks,
+            'expires_at' => $upload->expires_at->toIso8601String(),
+            'completed' => $upload->completed_at !== null,
+            'attachment' => $upload->attachment === null
+                ? null
+                : $this->attachmentPayload($upload->attachment),
+        ];
+    }
+
+    private function chunkDirectory(BiographyUploadSession $upload): string
+    {
+        return "family-chronicles/uploads/{$upload->user_id}/{$upload->upload_token}";
     }
 }

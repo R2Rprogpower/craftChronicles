@@ -5,13 +5,14 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Modules\FamilyChronicles\Services\FamilyWorkspaceAccess;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
 class WebAuthController extends Controller
 {
-    public function register(Request $request): RedirectResponse
+    public function register(Request $request, FamilyWorkspaceAccess $workspaceAccess): RedirectResponse
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
@@ -20,6 +21,7 @@ class WebAuthController extends Controller
         ]);
 
         $user = User::query()->create($validated);
+        $workspaceAccess->ensurePersonalWorkspace($user);
 
         Auth::login($user);
         $request->session()->regenerate();

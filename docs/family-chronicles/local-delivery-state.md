@@ -58,9 +58,10 @@ been committed, pushed, migrated in production, or deployed.
 ## Verification
 
 - The complete project suite passes in the isolated Docker/PostgreSQL test
-  environment: 119 tests / 2,576 assertions.
-- All 18 Family Chronicles feature scenarios pass with 160 assertions, including migrations,
-  upload replay, GEDCOM privacy and localization fallback contracts.
+  environment: 130 tests / 2,659 assertions.
+- All 29 Family Chronicles and workspace feature scenarios pass, including
+  migrations, sharing/privacy, chunked upload recovery, medical history,
+  discovery, archive integrity, GEDCOM and localization fallback contracts.
 - Four Playwright scenarios pass in the official browser image for desktop and
   mobile: registration, profile creation, answer/upload, JSON/GEDCOM downloads,
   keyboard landmarks and axe WCAG A/AA automation.

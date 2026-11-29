@@ -5,11 +5,16 @@
     const csrf = document.querySelector('meta[name="csrf-token"]').content;
     const urls = {
         state: root.dataset.stateUrl,
+        workspaces: root.dataset.workspacesUrl,
+        workspaceStore: root.dataset.workspaceStoreUrl,
+        workspaceInvite: root.dataset.workspaceInviteTemplate,
+        personSharing: root.dataset.personSharingTemplate,
         people: root.dataset.peopleUrl,
         personUpdate: root.dataset.personUpdateTemplate,
         biography: root.dataset.biographyTemplate,
         jsonExport: root.dataset.jsonExportTemplate,
         gedcomExport: root.dataset.gedcomExportTemplate,
+        archiveExport: root.dataset.archiveExportTemplate,
         relativeStore: root.dataset.relativeStoreTemplate,
         relativeDelete: root.dataset.relativeDeleteTemplate,
         graph: root.dataset.graphUrl,
@@ -17,37 +22,50 @@
         relationshipUpdate: root.dataset.relationshipUpdateTemplate,
         relationshipDelete: root.dataset.relationshipDeleteTemplate,
         research: root.dataset.researchUrl,
+        discovery: root.dataset.discoveryUrl,
         eventStore: root.dataset.eventStoreUrl,
         eventDelete: root.dataset.eventDeleteTemplate,
         eventAttachmentStore: root.dataset.eventAttachmentStoreTemplate,
         eventAttachmentDelete: root.dataset.eventAttachmentDeleteTemplate,
         claimStore: root.dataset.claimStoreUrl,
         claimDelete: root.dataset.claimDeleteTemplate,
+        medicalIndex: root.dataset.medicalIndexTemplate,
+        medicalStore: root.dataset.medicalStoreTemplate,
+        medicalDelete: root.dataset.medicalDeleteTemplate,
         answers: root.dataset.answersUrl,
         attachmentStore: root.dataset.attachmentStoreTemplate,
+        uploadStart: root.dataset.uploadStartTemplate,
+        uploadChunk: root.dataset.uploadChunkTemplate,
+        uploadComplete: root.dataset.uploadCompleteTemplate,
         attachmentUpdate: root.dataset.attachmentUpdateTemplate,
         attachmentDelete: root.dataset.attachmentDeleteTemplate,
     };
     const els = Object.fromEntries([
         'personList', 'personForm', 'addPersonDetails', 'workspace', 'emptyState', 'progressLabel',
+        'familySpacesDetails', 'familySpaceList', 'familySpaceForm', 'familyInviteForm',
+        'inviteWorkspace', 'inviteRole', 'invitePerson', 'familyInviteResult', 'profileWorkspace', 'profileVisibility',
         'progressBar', 'categoryFilter', 'stageFilter', 'pickRandom', 'questionCategory',
         'questionStage', 'answerStatus', 'questionText', 'answerText', 'saveState',
-        'characterCount', 'attachmentInput', 'attachmentList', 'markAnswered', 'deferQuestion',
+        'characterCount', 'attachmentInput', 'attachmentList', 'uploadProgress', 'uploadProgressBar',
+        'uploadProgressLabel', 'markAnswered', 'deferQuestion',
         'skipQuestion', 'nextQuestion', 'toast',
         'followUpSection', 'followUpList',
         'audioRecorder', 'recordAudio', 'recordVideo', 'stopRecording', 'recordingState', 'archiveDetails', 'archiveList',
         'profileDetails', 'profileForm', 'relativeList', 'relativeForm', 'relativeRelationship',
-        'biographyLink', 'jsonExportLink', 'gedcomExportLink',
+        'profileExports', 'biographyLink', 'jsonExportLink', 'gedcomExportLink', 'archiveExportLink',
         'linkedRelationshipList', 'linkedRelationshipForm', 'linkedPerson', 'linkedRelationshipType',
         'familyTreeDetails', 'familyTree',
-        'researchDetails', 'eventList', 'eventForm', 'eventType', 'eventDatePrecision',
+        'researchDetails', 'eventMapSection', 'eventMap', 'eventMapList', 'eventList', 'eventForm', 'eventType', 'eventDatePrecision',
         'eventConfidence', 'eventPeople', 'claimList', 'claimForm', 'claimSubject',
         'claimAuthor', 'claimEvent', 'claimSourceType', 'claimConfidence', 'claimStatus',
         'modeHint', 'researchSearch',
+        'medicalDetails', 'medicalList', 'medicalForm', 'medicalCategory', 'medicalStatus', 'medicalConfidence',
+        'discoveryDetails', 'discoverySummary', 'refreshDiscovery',
     ].map(id => [id, document.getElementById(id)]));
 
     const state = {
         data: null,
+        workspaces: [],
         personId: null,
         mode: 'daily',
         currentKey: null,
@@ -56,6 +74,7 @@
         toastTimer: null,
         graph: {nodes: [], edges: []},
         research: {events: [], claims: [], available_attachments: []},
+        medical: {records: [], categories: {}, statuses: {}, confidence_levels: {}, can_edit: false},
         recorder: null,
         recordingStream: null,
         recordingChunks: [],
@@ -98,12 +117,83 @@
         renderFilters();
         renderProgress();
         renderProfile();
+        applyPermissions();
         renderArchive();
         await loadGraph();
         await loadResearch();
+        await loadMedical();
+        await loadDiscovery();
         els.workspace.hidden = !state.personId;
         els.emptyState.hidden = Boolean(state.personId);
         if (state.personId) chooseForMode();
+    }
+
+    async function loadWorkspaces() {
+        const payload = await request(urls.workspaces);
+        state.workspaces = payload.workspaces || [];
+        renderWorkspaces();
+        renderWorkspaceOptions();
+    }
+
+    function renderWorkspaces() {
+        els.familySpaceList.innerHTML = '';
+        if (!state.workspaces.length) {
+            els.familySpaceList.textContent = 'Семейных пространств пока нет.';
+            els.familyInviteForm.hidden = true;
+            return;
+        }
+
+        state.workspaces.forEach(workspace => {
+            const card = document.createElement('article');
+            card.className = 'fc-research-item';
+            const title = document.createElement('h3');
+            title.textContent = workspace.name;
+            const meta = document.createElement('p');
+            meta.textContent = `Ваша роль: ${workspace.role}. Участников: ${workspace.members.length}.`;
+            const members = document.createElement('ul');
+            workspace.members.forEach(member => {
+                const item = document.createElement('li');
+                item.textContent = `${member.name} — ${member.role}`;
+                members.append(item);
+            });
+            card.append(title, meta, members);
+            els.familySpaceList.append(card);
+        });
+
+        els.familyInviteForm.hidden = !state.workspaces.some(workspace => workspace.can_manage);
+    }
+
+    function renderWorkspaceOptions() {
+        const manageable = state.workspaces.filter(workspace => workspace.can_manage);
+        els.inviteWorkspace.innerHTML = '<option value="">Выберите пространство</option>';
+        manageable.forEach(workspace => {
+            const option = document.createElement('option');
+            option.value = String(workspace.id);
+            option.textContent = workspace.name;
+            els.inviteWorkspace.append(option);
+        });
+        renderInvitePeople();
+
+        const current = els.profileWorkspace.value;
+        els.profileWorkspace.innerHTML = '<option value="">Без пространства</option>';
+        state.workspaces.forEach(workspace => {
+            const option = document.createElement('option');
+            option.value = String(workspace.id);
+            option.textContent = `${workspace.name} (${workspace.role})`;
+            els.profileWorkspace.append(option);
+        });
+        els.profileWorkspace.value = current;
+    }
+
+    function renderInvitePeople() {
+        const workspace = state.workspaces.find(item => Number(item.id) === Number(els.inviteWorkspace.value));
+        els.invitePerson.innerHTML = '<option value="">Не связывать</option>';
+        (workspace?.unlinked_people || []).forEach(person => {
+            const option = document.createElement('option');
+            option.value = String(person.id);
+            option.textContent = person.name;
+            els.invitePerson.append(option);
+        });
     }
 
     function renderPeople() {
@@ -128,23 +218,154 @@
         const person = activePerson();
         if (!person) return;
 
-        const fields = ['name', 'birth_date', 'relationship', 'gender', 'birth_place', 'residence', 'occupation', 'profile_notes', 'locale'];
+        const fields = [
+            'name', 'first_name', 'middle_name', 'last_name', 'maiden_name',
+            'birth_date', 'relationship', 'gender', 'birth_place', 'death_date',
+            'death_place', 'burial_place', 'residence', 'occupation', 'citizenship',
+            'profile_notes', 'locale',
+        ];
         fields.forEach(name => {
             const input = els.profileForm.elements.namedItem(name);
             let value = person[name] ?? '';
-            if (name === 'birth_date' && value) value = String(value).slice(0, 10);
+            if (['birth_date', 'death_date'].includes(name) && value) value = String(value).slice(0, 10);
             input.value = value;
         });
+        els.profileForm.elements.namedItem('previous_names_text').value = (person.previous_names || []).join(', ');
+        els.profileForm.elements.namedItem('alternative_names_text').value = (person.alternative_names || []).join(', ');
+        els.profileForm.elements.namedItem('languages_text').value = (person.languages || []).join(', ');
         els.profileForm.elements.namedItem('relatives_complete').checked = Boolean(person.relatives_complete);
+        renderWorkspaceOptions();
+        els.profileWorkspace.value = person.family_workspace_id ? String(person.family_workspace_id) : '';
+        els.profileVisibility.value = person.visibility || 'private';
+        const canEdit = person.permissions?.edit !== false;
+        [...els.profileForm.elements].forEach(control => { control.disabled = !canEdit; });
+        [els.relativeForm, els.linkedRelationshipForm].forEach(form => {
+            [...form.elements].forEach(control => { control.disabled = !canEdit; });
+        });
         els.biographyLink.href = urls.biography.replace('__ID__', String(person.id));
         els.jsonExportLink.href = urls.jsonExport.replace('__ID__', String(person.id));
         els.gedcomExportLink.href = urls.gedcomExport.replace('__ID__', String(person.id));
+        els.archiveExportLink.href = urls.archiveExport.replace('__ID__', String(person.id));
+        [els.jsonExportLink, els.gedcomExportLink, els.archiveExportLink].forEach(link => {
+            link.hidden = person.permissions?.export !== true;
+        });
 
         fillSelect(els.relativeRelationship, state.data.relationship_types || {}, 'Выберите родство');
         renderRelatives(person.relatives || []);
         fillSelect(els.linkedRelationshipType, state.data.linked_relationship_types || {}, 'Выберите родство');
         renderLinkedPersonOptions();
         renderLinkedRelationships(state.data.linked_relationships || []);
+    }
+
+    function applyPermissions() {
+        const permissions = state.data.permissions || {read: true, edit: true, research: true};
+        const editControls = [
+            els.answerText, els.markAnswered, els.deferQuestion, els.skipQuestion,
+            els.attachmentInput, els.recordAudio, els.recordVideo,
+        ];
+        editControls.forEach(control => { if (control) control.disabled = !permissions.edit; });
+        [els.eventForm, els.claimForm].forEach(form => {
+            if (!form) return;
+            [...form.elements].forEach(control => { control.disabled = !permissions.research; });
+        });
+        if (!permissions.edit) {
+            els.saveState.textContent = permissions.research
+                ? 'Режим исследователя: доступны события и источники'
+                : 'Режим чтения: изменения отключены';
+        }
+    }
+
+    async function loadMedical() {
+        if (!state.personId) return;
+        try {
+            state.medical = await request(urls.medicalIndex.replace('__ID__', state.personId));
+            els.medicalDetails.hidden = false;
+            fillSelect(els.medicalCategory, state.medical.categories || {}, 'Выберите тип');
+            fillSelect(els.medicalStatus, state.medical.statuses || {}, 'Выберите статус');
+            fillSelect(els.medicalConfidence, state.medical.confidence_levels || {}, 'Выберите уверенность');
+            [...els.medicalForm.elements].forEach(control => { control.disabled = !state.medical.can_edit; });
+            renderMedicalRecords();
+        } catch (error) {
+            if (error.status === 404) {
+                els.medicalDetails.hidden = true;
+                return;
+            }
+            throw error;
+        }
+    }
+
+    function renderMedicalRecords() {
+        els.medicalList.innerHTML = '';
+        if (!state.medical.records.length) {
+            els.medicalList.textContent = 'Медицинских записей пока нет.';
+            return;
+        }
+        state.medical.records.forEach(record => {
+            const card = document.createElement('article');
+            card.className = 'fc-research-item';
+            const title = document.createElement('h3');
+            title.textContent = record.title;
+            const meta = document.createElement('p');
+            const category = state.medical.categories?.[record.category] || record.category;
+            const status = state.medical.statuses?.[record.status] || record.status;
+            meta.textContent = [category, record.year, status, record.visibility === 'private' ? 'приватно' : 'семье'].filter(Boolean).join(' · ');
+            card.append(title, meta);
+            if (record.details) {
+                const details = document.createElement('p');
+                details.textContent = record.details;
+                card.append(details);
+            }
+            if (state.medical.can_edit) {
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'fc-button fc-button-quiet';
+                remove.textContent = 'Удалить запись';
+                remove.addEventListener('click', async () => {
+                    await request(urls.medicalDelete.replace('__ID__', record.id), {method: 'DELETE'});
+                    await loadMedical();
+                    toast('Медицинская запись удалена');
+                });
+                card.append(remove);
+            }
+            els.medicalList.append(card);
+        });
+    }
+
+    async function loadDiscovery() {
+        if (!state.personId) return;
+        const discovery = await request(urls.discovery);
+        els.discoverySummary.innerHTML = '';
+        const summary = document.createElement('p');
+        summary.textContent = `Людей: ${discovery.summary.people}; связей: ${discovery.summary.relationships}; событий: ${discovery.summary.events}; спорных свидетельств: ${discovery.summary.disputed_claims}.`;
+        els.discoverySummary.append(summary);
+        const appendGroup = (title, items, formatter) => {
+            const section = document.createElement('section');
+            const heading = document.createElement('h3');
+            heading.textContent = title;
+            section.append(heading);
+            if (!items.length) {
+                const empty = document.createElement('p');
+                empty.textContent = 'Ничего не найдено.';
+                section.append(empty);
+            } else {
+                const list = document.createElement('ul');
+                items.forEach(item => {
+                    const row = document.createElement('li');
+                    row.textContent = formatter(item);
+                    list.append(row);
+                });
+                section.append(list);
+            }
+            els.discoverySummary.append(section);
+        };
+        appendGroup('Пробелы в карточках', discovery.profile_gaps || [], item => `${item.name}: ${item.missing.join(', ')}`);
+        appendGroup('Пока без связей', discovery.isolated_people || [], item => item.name);
+        appendGroup('Частые места', discovery.frequent_places || [], item => `${item.place}: ${item.event_count} событий`);
+        appendGroup('Спорные сведения', discovery.disputed_claims || [], item => `${item.person_name}: ${item.topic}`);
+        appendGroup('Повторяющиеся медицинские записи', discovery.medical_patterns || [], item => `${item.title}: ${item.people.map(person => person.name).join(', ')}`);
+        const disclaimer = document.createElement('p');
+        disclaimer.textContent = discovery.medical_disclaimer;
+        els.discoverySummary.append(disclaimer);
     }
 
     function renderRelatives(relatives) {
@@ -310,6 +531,7 @@
 
     function renderEvents(events) {
         els.eventList.innerHTML = '';
+        renderEventMap(events);
         if (!events.length) {
             els.eventList.append(emptyResearchMessage('Для выбранного человека событий пока нет.'));
             return;
@@ -351,6 +573,49 @@
             card.append(actions);
             els.eventList.append(card);
         });
+    }
+
+    function renderEventMap(events) {
+        const located = events.filter(item => Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude)));
+        els.eventMapSection.hidden = located.length === 0;
+        els.eventMap.innerHTML = '';
+        els.eventMapList.innerHTML = '';
+        if (!located.length) return;
+
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 720 360');
+        svg.setAttribute('aria-hidden', 'true');
+        svg.classList.add('fc-event-map-svg');
+        for (let longitude = -120; longitude <= 120; longitude += 60) {
+            const line = document.createElementNS(svg.namespaceURI, 'line');
+            const x = (longitude + 180) * 2;
+            line.setAttribute('x1', String(x)); line.setAttribute('x2', String(x));
+            line.setAttribute('y1', '0'); line.setAttribute('y2', '360');
+            line.classList.add('fc-map-grid'); svg.append(line);
+        }
+        for (let latitude = -60; latitude <= 60; latitude += 30) {
+            const line = document.createElementNS(svg.namespaceURI, 'line');
+            const y = (90 - latitude) * 2;
+            line.setAttribute('x1', '0'); line.setAttribute('x2', '720');
+            line.setAttribute('y1', String(y)); line.setAttribute('y2', String(y));
+            line.classList.add('fc-map-grid'); svg.append(line);
+        }
+        located.forEach(item => {
+            const circle = document.createElementNS(svg.namespaceURI, 'circle');
+            circle.setAttribute('cx', String((Number(item.longitude) + 180) * 2));
+            circle.setAttribute('cy', String((90 - Number(item.latitude)) * 2));
+            circle.setAttribute('r', '7');
+            circle.classList.add('fc-map-point');
+            const title = document.createElementNS(svg.namespaceURI, 'title');
+            title.textContent = `${item.title}: ${item.place || `${item.latitude}, ${item.longitude}`}`;
+            circle.append(title); svg.append(circle);
+
+            const row = document.createElement('li');
+            const strong = document.createElement('strong'); strong.textContent = item.title;
+            row.append(strong, document.createTextNode(` — ${item.place || 'место без названия'} (${item.latitude}, ${item.longitude})`));
+            els.eventMapList.append(row);
+        });
+        els.eventMap.append(svg);
     }
 
     function renderEventEvidence(item) {
@@ -711,11 +976,45 @@
             const save = document.createElement('button');
             save.type = 'submit';
             save.className = 'fc-button fc-button-small';
-            save.textContent = 'Сохранить подпись';
-            captionForm.append(caption, save);
+            save.textContent = 'Сохранить описание';
+            captionForm.append(caption);
+            if ((attachment.mime_type || '').startsWith('audio/') || (attachment.mime_type || '').startsWith('video/')) {
+                const transcript = document.createElement('textarea');
+                transcript.name = 'transcript';
+                transcript.rows = 6;
+                transcript.maxLength = 500000;
+                transcript.placeholder = 'Расшифровка записи (можно исправлять вручную)';
+                transcript.value = attachment.transcript || '';
+                transcript.setAttribute('aria-label', `Расшифровка файла ${attachment.name}`);
+
+                const transcriptLanguage = document.createElement('input');
+                transcriptLanguage.name = 'transcript_language';
+                transcriptLanguage.maxLength = 12;
+                transcriptLanguage.placeholder = 'Язык: ru, uk, en';
+                transcriptLanguage.value = attachment.transcript_language || '';
+                transcriptLanguage.setAttribute('aria-label', `Язык расшифровки файла ${attachment.name}`);
+
+                const transcriptStatus = document.createElement('select');
+                transcriptStatus.name = 'transcript_status';
+                transcriptStatus.setAttribute('aria-label', `Статус расшифровки файла ${attachment.name}`);
+                [['none', 'Нет расшифровки'], ['draft', 'Черновик'], ['reviewed', 'Проверено человеком']].forEach(([value, label]) => {
+                    const option = document.createElement('option');
+                    option.value = value; option.textContent = label;
+                    transcriptStatus.append(option);
+                });
+                transcriptStatus.value = attachment.transcript_status || 'none';
+                captionForm.append(transcript, transcriptLanguage, transcriptStatus);
+            }
+            captionForm.append(save);
             captionForm.addEventListener('submit', event => {
                 event.preventDefault();
-                updateAttachmentCaption(attachment.id, caption.value).catch(showError);
+                const data = new FormData(captionForm);
+                updateAttachmentMetadata(attachment.id, {
+                    caption: caption.value,
+                    transcript: data.get('transcript') || null,
+                    transcript_language: data.get('transcript_language') || null,
+                    transcript_status: data.get('transcript_status') || 'none',
+                }).catch(showError);
             });
             row.append(link, meta, prompt, captionForm);
             els.archiveList.append(row);
@@ -811,6 +1110,14 @@
         store: 'uploads',
         version: 1,
     };
+    const directUploadLimit = 50 * 1024 * 1024;
+    const chunkedUploadLimit = 250 * 1024 * 1024;
+    const uploadChunkSize = 4 * 1024 * 1024;
+    const uploadMimeTypes = new Set([
+        'image/jpeg', 'image/png', 'image/webp', 'audio/mpeg', 'audio/wav', 'audio/ogg',
+        'audio/webm', 'audio/mp4', 'audio/x-m4a', 'video/mp4', 'video/webm',
+        'video/quicktime', 'application/pdf',
+    ]);
 
     function uploadId() {
         if (window.crypto?.randomUUID) return window.crypto.randomUUID();
@@ -897,16 +1204,87 @@
         return Object.values(state.data?.answers || {}).find(answer => Number(answer.id) === Number(id));
     }
 
+    function showUploadProgress(completed, total, label) {
+        const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
+        els.uploadProgress.hidden = false;
+        els.uploadProgressBar.value = percent;
+        els.uploadProgressLabel.textContent = label ? `${label} · ${percent}%` : `${percent}%`;
+    }
+
+    function hideUploadProgress() {
+        els.uploadProgress.hidden = true;
+        els.uploadProgressBar.value = 0;
+    }
+
+    function uploadChunkUrl(uploadId, index) {
+        return urls.uploadChunk
+            .replace('__UPLOAD__', String(uploadId))
+            .replace('__INDEX__', String(index));
+    }
+
+    function uploadMimeType(file) {
+        if (uploadMimeTypes.has(file.type)) return file.type;
+        const extension = file.name.split('.').pop()?.toLowerCase();
+        return ({
+            jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
+            mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4',
+            mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', pdf: 'application/pdf',
+        })[extension] || '';
+    }
+
+    async function submitChunkedUpload(record, file) {
+        const totalChunks = Math.ceil(file.size / uploadChunkSize);
+        if (totalChunks > 64) throw new Error('Файл слишком большой для возобновляемой загрузки.');
+
+        const started = await request(urls.uploadStart.replace('__ID__', record.answerId), {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                upload_token: record.id,
+                original_name: record.name,
+                mime_type: record.type,
+                size: file.size,
+                total_chunks: totalChunks,
+            }),
+        });
+        if (started.upload.attachment) {
+            showUploadProgress(totalChunks, totalChunks, 'Загрузка уже завершена');
+            return {attachment: started.upload.attachment, replayed: true};
+        }
+
+        const uploadId = started.upload.id;
+        const received = new Set((started.upload.received_chunks || []).map(Number));
+        showUploadProgress(received.size, totalChunks, `Загружено частей: ${received.size} из ${totalChunks}`);
+
+        for (let index = 0; index < totalChunks; index += 1) {
+            if (received.has(index)) continue;
+            const form = new FormData();
+            form.append('chunk', file.slice(index * uploadChunkSize, Math.min(file.size, (index + 1) * uploadChunkSize)), `${record.name}.part${index}`);
+            const payload = await request(uploadChunkUrl(uploadId, index), {method: 'POST', body: form});
+            const completed = (payload.upload.received_chunks || []).length;
+            showUploadProgress(completed, totalChunks, `Загружено частей: ${completed} из ${totalChunks}`);
+        }
+
+        const payload = await request(urls.uploadComplete.replace('__UPLOAD__', String(uploadId)), {method: 'POST'});
+        showUploadProgress(totalChunks, totalChunks, 'Файл собран и проверен');
+        return payload;
+    }
+
     async function submitQueuedUpload(record, recoverable) {
         const file = record.file instanceof File
             ? record.file
             : new File([record.file], record.name, {type: record.type, lastModified: record.lastModified});
-        const form = new FormData();
-        form.append('file', file);
-        form.append('upload_token', record.id);
         els.saveState.textContent = recoverable ? 'Загружаем сохранённый файл…' : 'Загружаем файл…';
         try {
-            const payload = await request(urls.attachmentStore.replace('__ID__', record.answerId), {method: 'POST', body: form});
+            let payload;
+            if (file.size > directUploadLimit) {
+                payload = await submitChunkedUpload(record, file);
+            } else {
+                const form = new FormData();
+                form.append('file', file);
+                form.append('upload_token', record.id);
+                payload = await request(urls.attachmentStore.replace('__ID__', record.answerId), {method: 'POST', body: form});
+            }
             if (recoverable) await forgetUpload(record.id);
             const answer = answerById(record.answerId);
             if (answer && !(answer.attachments || []).some(item => Number(item.id) === Number(payload.attachment.id))) {
@@ -918,7 +1296,7 @@
             toast(payload.replayed ? 'Загрузка восстановлена без дубликата' : 'Файл добавлен');
             return {queued: false, attachment: payload.attachment};
         } catch (error) {
-            const retryable = !error.status || [401, 419].includes(error.status) || error.status >= 500;
+            const retryable = !error.status || [401, 408, 419, 425, 429].includes(error.status) || error.status >= 500;
             if (recoverable && retryable) {
                 els.saveState.textContent = 'Файл сохранён на устройстве и будет загружен позже';
                 toast('Связь прервалась. Файл сохранён локально и не потеряется.', true);
@@ -926,10 +1304,19 @@
             }
             if (recoverable) await forgetUpload(record.id);
             throw error;
+        } finally {
+            hideUploadProgress();
         }
     }
 
     async function uploadAttachment(file) {
+        if (file.size > chunkedUploadLimit) {
+            throw new Error('Максимальный размер файла — 250 МБ.');
+        }
+        const mimeType = uploadMimeType(file);
+        if (!mimeType) {
+            throw new Error('Этот тип файла не поддерживается.');
+        }
         let answer = state.data.answers[state.currentKey];
         if (!answer?.id) answer = await saveAnswer('draft', true);
         const record = {
@@ -938,7 +1325,7 @@
             personId: state.personId,
             questionKey: state.currentKey,
             name: file.name,
-            type: file.type || 'application/octet-stream',
+            type: mimeType,
             lastModified: file.lastModified || Date.now(),
             file,
             createdAt: new Date().toISOString(),
@@ -954,7 +1341,11 @@
         if (!records.length) return;
         els.saveState.textContent = `Восстанавливаем загрузки: ${records.length}`;
         for (const record of records) {
-            await submitQueuedUpload(record, true);
+            try {
+                await submitQueuedUpload(record, true);
+            } catch (error) {
+                showError(error);
+            }
         }
     }
 
@@ -967,11 +1358,11 @@
         toast('Файл удалён');
     }
 
-    async function updateAttachmentCaption(id, caption) {
+    async function updateAttachmentMetadata(id, metadata) {
         const payload = await request(urls.attachmentUpdate.replace('__ID__', id), {
             method: 'PATCH',
             headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({caption: caption || null}),
+            body: JSON.stringify(metadata),
         });
         Object.values(state.data.answers || {}).forEach(answer => {
             const index = (answer.attachments || []).findIndex(item => Number(item.id) === Number(id));
@@ -1063,10 +1454,58 @@
         } catch (error) { showError(error); }
     });
 
+    els.familySpaceForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        const payload = Object.fromEntries(new FormData(els.familySpaceForm).entries());
+        try {
+            await request(urls.workspaceStore, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(payload),
+            });
+            els.familySpaceForm.reset();
+            await loadWorkspaces();
+            toast('Семейное пространство создано');
+        } catch (error) { showError(error); }
+    });
+
+    els.familyInviteForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        const form = new FormData(els.familyInviteForm);
+        const workspaceId = form.get('family_workspace_id');
+        try {
+            const result = await request(urls.workspaceInvite.replace('__ID__', workspaceId), {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    email: form.get('email'),
+                    role: form.get('role'),
+                    intended_person_id: form.get('intended_person_id') ? Number(form.get('intended_person_id')) : null,
+                }),
+            });
+            els.familyInviteResult.innerHTML = '';
+            const label = document.createTextNode('Ссылка действует 7 дней: ');
+            const link = document.createElement('a');
+            link.href = result.invitation.accept_url;
+            link.textContent = result.invitation.accept_url;
+            link.target = '_blank';
+            link.rel = 'noopener';
+            els.familyInviteResult.append(label, link);
+            toast('Приглашение создано');
+        } catch (error) { showError(error); }
+    });
+
     els.profileForm.addEventListener('submit', async event => {
         event.preventDefault();
         const form = new FormData(els.profileForm);
         const payload = Object.fromEntries(form.entries());
+        const listFrom = name => String(form.get(name) || '').split(',').map(item => item.trim()).filter(Boolean);
+        payload.previous_names = listFrom('previous_names_text');
+        payload.alternative_names = listFrom('alternative_names_text');
+        payload.languages = listFrom('languages_text');
+        delete payload.previous_names_text;
+        delete payload.alternative_names_text;
+        delete payload.languages_text;
         payload.relatives_complete = els.profileForm.elements.namedItem('relatives_complete').checked;
 
         try {
@@ -1075,10 +1514,20 @@
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify(payload),
             });
+            await request(urls.personSharing.replace('__ID__', state.personId), {
+                method: 'PATCH',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    family_workspace_id: form.get('family_workspace_id') ? Number(form.get('family_workspace_id')) : null,
+                    visibility: form.get('visibility'),
+                }),
+            });
             await load(state.personId);
             toast('Профиль сохранён, список вопросов обновлён');
         } catch (error) { showError(error); }
     });
+
+    els.inviteWorkspace.addEventListener('change', renderInvitePeople);
 
     els.relativeForm.addEventListener('submit', async event => {
         event.preventDefault();
@@ -1137,6 +1586,8 @@
             occurred_year: form.get('occurred_year') ? Number(form.get('occurred_year')) : null,
             date_precision: form.get('date_precision'),
             place: form.get('place') || null,
+            latitude: form.get('latitude') ? Number(form.get('latitude')) : null,
+            longitude: form.get('longitude') ? Number(form.get('longitude')) : null,
             description: form.get('description') || null,
             confidence: form.get('confidence'),
             people,
@@ -1180,6 +1631,27 @@
             toast('Свидетельство сохранено отдельной версией');
         } catch (error) { showError(error); }
     });
+
+    els.medicalForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        const form = new FormData(els.medicalForm);
+        const payload = Object.fromEntries([...form.entries()].map(([key, value]) => [
+            key,
+            key === 'year' && value !== '' ? Number(value) : (value === '' ? null : value),
+        ]));
+        try {
+            await request(urls.medicalStore.replace('__ID__', state.personId), {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(payload),
+            });
+            els.medicalForm.reset();
+            await loadMedical();
+            els.medicalDetails.open = true;
+            toast('Медицинская запись сохранена');
+        } catch (error) { showError(error); }
+    });
+    els.refreshDiscovery.addEventListener('click', () => loadDiscovery().catch(showError));
 
     const modeHints = {
         daily: 'Один стабильный вопрос на сегодня.',
@@ -1229,5 +1701,5 @@
     });
     window.addEventListener('online', () => retryQueuedUploads().catch(showError));
     els.pickRandom.hidden = true;
-    load().then(retryQueuedUploads).catch(showError);
+    Promise.all([loadWorkspaces(), load()]).then(retryQueuedUploads).catch(showError);
 })();

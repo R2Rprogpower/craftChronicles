@@ -11,11 +11,16 @@
 <a class="fc-skip-link" href="#familyChronicles">Перейти к содержанию семейной летописи</a>
 <main class="fc-shell" id="familyChronicles" tabindex="-1"
       data-state-url="{{ route('family-chronicles.state', [], false) }}"
+      data-workspaces-url="{{ route('family-chronicles.workspaces.index', [], false) }}"
+      data-workspace-store-url="{{ route('family-chronicles.workspaces.store', [], false) }}"
+      data-workspace-invite-template="{{ route('family-chronicles.workspaces.invitations.store', ['workspace' => '__ID__'], false) }}"
+      data-person-sharing-template="{{ route('family-chronicles.people.sharing.update', ['person' => '__ID__'], false) }}"
       data-people-url="{{ route('family-chronicles.people.store', [], false) }}"
       data-person-update-template="{{ route('family-chronicles.people.update', ['person' => '__ID__'], false) }}"
       data-biography-template="{{ route('family-chronicles.people.biography', ['person' => '__ID__'], false) }}"
       data-json-export-template="{{ route('family-chronicles.people.exports.json', ['person' => '__ID__'], false) }}"
       data-gedcom-export-template="{{ route('family-chronicles.people.exports.gedcom', ['person' => '__ID__'], false) }}"
+      data-archive-export-template="{{ route('family-chronicles.people.exports.archive', ['person' => '__ID__'], false) }}"
       data-relative-store-template="{{ route('family-chronicles.relatives.store', ['person' => '__ID__'], false) }}"
       data-relative-delete-template="{{ route('family-chronicles.relatives.destroy', ['relative' => '__ID__'], false) }}"
       data-graph-url="{{ route('family-chronicles.graph', [], false) }}"
@@ -23,14 +28,21 @@
       data-relationship-update-template="{{ route('family-chronicles.relationships.update', ['relationship' => '__ID__'], false) }}"
       data-relationship-delete-template="{{ route('family-chronicles.relationships.destroy', ['relationship' => '__ID__'], false) }}"
       data-research-url="{{ route('family-chronicles.research.index', [], false) }}"
+      data-discovery-url="{{ route('family-chronicles.discovery.index', [], false) }}"
       data-event-store-url="{{ route('family-chronicles.events.store', [], false) }}"
       data-event-delete-template="{{ route('family-chronicles.events.destroy', ['event' => '__ID__'], false) }}"
       data-event-attachment-store-template="{{ route('family-chronicles.events.attachments.store', ['event' => '__EVENT__', 'attachment' => '__ATTACHMENT__'], false) }}"
       data-event-attachment-delete-template="{{ route('family-chronicles.events.attachments.destroy', ['event' => '__EVENT__', 'attachment' => '__ATTACHMENT__'], false) }}"
       data-claim-store-url="{{ route('family-chronicles.claims.store', [], false) }}"
       data-claim-delete-template="{{ route('family-chronicles.claims.destroy', ['claim' => '__ID__'], false) }}"
+      data-medical-index-template="{{ route('family-chronicles.medical.index', ['person' => '__ID__'], false) }}"
+      data-medical-store-template="{{ route('family-chronicles.medical.store', ['person' => '__ID__'], false) }}"
+      data-medical-delete-template="{{ route('family-chronicles.medical.destroy', ['record' => '__ID__'], false) }}"
       data-answers-url="{{ route('family-chronicles.answers.store', [], false) }}"
       data-attachment-store-template="{{ route('family-chronicles.attachments.store', ['answer' => '__ID__'], false) }}"
+      data-upload-start-template="{{ route('family-chronicles.uploads.start', ['answer' => '__ID__'], false) }}"
+      data-upload-chunk-template="{{ route('family-chronicles.uploads.chunks.store', ['upload' => '__UPLOAD__', 'index' => '__INDEX__'], false) }}"
+      data-upload-complete-template="{{ route('family-chronicles.uploads.complete', ['upload' => '__UPLOAD__'], false) }}"
       data-attachment-update-template="{{ route('family-chronicles.attachments.update', ['attachment' => '__ID__'], false) }}"
       data-attachment-delete-template="{{ route('family-chronicles.attachments.destroy', ['attachment' => '__ID__'], false) }}">
     <header class="fc-header">
@@ -44,6 +56,44 @@
             <a href="{{ route('dashboard') }}">В кабинет</a>
         </div>
     </header>
+
+    <details class="fc-card fc-profile" id="familySpacesDetails">
+        <summary>Семейные пространства и совместный доступ</summary>
+        <p class="fc-profile-intro">Старые профили остаются приватными. Доступ появляется только после явного выбора пространства и режима «Доступно семье».</p>
+        <div id="familySpaceList" class="fc-research-list" aria-live="polite"></div>
+        <form id="familySpaceForm" class="fc-relative-form">
+            <label>Название пространства
+                <input name="name" required maxlength="120" placeholder="Например: Семья Рагимовых">
+            </label>
+            <label class="fc-profile-notes">Описание
+                <input name="description" maxlength="2000" placeholder="Необязательно">
+            </label>
+            <button class="fc-button fc-button-secondary" type="submit">Создать пространство</button>
+        </form>
+        <form id="familyInviteForm" class="fc-relative-form" hidden>
+            <label>Пространство
+                <select name="family_workspace_id" id="inviteWorkspace" required></select>
+            </label>
+            <label>Email участника
+                <input name="email" type="email" required maxlength="255" autocomplete="email">
+            </label>
+            <label>Роль
+                <select name="role" id="inviteRole" required>
+                    <option value="viewer">Читатель</option>
+                    <option value="researcher">Исследователь</option>
+                    <option value="contributor">Участник</option>
+                    <option value="admin">Администратор</option>
+                </select>
+            </label>
+            <label>Связать с карточкой человека
+                <select name="intended_person_id" id="invitePerson">
+                    <option value="">Не связывать</option>
+                </select>
+            </label>
+            <button class="fc-button fc-button-secondary" type="submit">Создать приглашение</button>
+        </form>
+        <div id="familyInviteResult" class="fc-profile-intro" aria-live="polite"></div>
+    </details>
 
     <section class="fc-card fc-person-panel" aria-labelledby="peopleTitle">
         <div>
@@ -65,6 +115,7 @@
                 <button class="fc-button fc-button-primary" type="submit">Сохранить</button>
             </form>
         </details>
+
     </section>
 
     <section class="fc-card fc-progress" aria-label="Прогресс">
@@ -81,15 +132,34 @@
         <details class="fc-card fc-profile" id="profileDetails">
             <summary>Профиль человека и родственники</summary>
             <p class="fc-profile-intro">Эти данные помогают скрывать неподходящие вопросы и подставлять имена родственников. Поля можно оставить пустыми.</p>
-            <div class="fc-profile-exports">
+            <div class="fc-profile-exports" id="profileExports">
                 <a class="fc-button fc-button-secondary" id="biographyLink" href="#" target="_blank" rel="noopener">Открыть биографию</a>
                 <a class="fc-button fc-button-quiet" id="jsonExportLink" href="#">Скачать JSON-архив</a>
                 <a class="fc-button fc-button-quiet" id="gedcomExportLink" href="#">Скачать GEDCOM</a>
+                <a class="fc-button fc-button-quiet" id="archiveExportLink" href="#">Скачать полный архив</a>
             </div>
 
             <form id="profileForm" class="fc-profile-form">
                 <label>Имя
                     <input name="name" required maxlength="120">
+                </label>
+                <label>Имя отдельно
+                    <input name="first_name" maxlength="120" autocomplete="given-name">
+                </label>
+                <label>Отчество
+                    <input name="middle_name" maxlength="120" autocomplete="additional-name">
+                </label>
+                <label>Фамилия
+                    <input name="last_name" maxlength="120" autocomplete="family-name">
+                </label>
+                <label>Девичья фамилия
+                    <input name="maiden_name" maxlength="120">
+                </label>
+                <label>Прежние фамилии и имена
+                    <input name="previous_names_text" maxlength="1000" placeholder="Через запятую">
+                </label>
+                <label>Прозвища и варианты имени
+                    <input name="alternative_names_text" maxlength="1500" placeholder="Через запятую">
                 </label>
                 <label>Дата рождения
                     <input name="birth_date" type="date" max="{{ now()->toDateString() }}">
@@ -109,11 +179,26 @@
                 <label>Место рождения
                     <input name="birth_place" maxlength="160">
                 </label>
+                <label>Дата смерти
+                    <input name="death_date" type="date" max="{{ now()->toDateString() }}">
+                </label>
+                <label>Место смерти
+                    <input name="death_place" maxlength="160">
+                </label>
+                <label>Место захоронения
+                    <input name="burial_place" maxlength="200">
+                </label>
                 <label>Где живёт или жил
                     <input name="residence" maxlength="160">
                 </label>
                 <label>Профессия или занятие
                     <input name="occupation" maxlength="160">
+                </label>
+                <label>Языки
+                    <input name="languages_text" maxlength="1000" placeholder="Через запятую">
+                </label>
+                <label>Гражданство
+                    <input name="citizenship" maxlength="160">
                 </label>
                 <label>Язык интерфейса
                     <select name="locale">
@@ -122,6 +207,17 @@
                         <option value="en">English</option>
                     </select>
                     <small>Авторские вопросы пока показываются по-русски с явным fallback.</small>
+                </label>
+                <label>Семейное пространство
+                    <select name="family_workspace_id" id="profileWorkspace">
+                        <option value="">Без пространства</option>
+                    </select>
+                </label>
+                <label>Доступ к профилю
+                    <select name="visibility" id="profileVisibility">
+                        <option value="private">Только мне</option>
+                        <option value="workspace">Участникам пространства</option>
+                    </select>
                 </label>
                 <label class="fc-profile-notes">Дополнительные сведения
                     <textarea name="profile_notes" rows="3" maxlength="5000" placeholder="Например: переезды, языки, вера, важные особенности биографии"></textarea>
@@ -172,10 +268,55 @@
             </div>
         </details>
 
+        <details class="fc-card fc-research" id="medicalDetails">
+            <summary>Семейная медицинская история</summary>
+            <p class="fc-profile-intro">Чувствительные сведения отделены от общей хронологии. Приватные записи видит только владелец профиля; семейные — владелец, администраторы и исследователи пространства.</p>
+            <div id="medicalList" class="fc-research-list" aria-live="polite"></div>
+            <form id="medicalForm" class="fc-research-form">
+                <label>Тип записи
+                    <select name="category" id="medicalCategory" required></select>
+                </label>
+                <label>Название
+                    <input name="title" required maxlength="180" placeholder="Например: аллергия на пенициллин">
+                </label>
+                <label>Год
+                    <input name="year" type="number" min="1700" max="{{ now()->year }}" inputmode="numeric">
+                </label>
+                <label>Статус
+                    <select name="status" id="medicalStatus" required></select>
+                </label>
+                <label>Доступ
+                    <select name="visibility" required>
+                        <option value="private">Только владелец профиля</option>
+                        <option value="workspace">Медицинские исследователи семьи</option>
+                    </select>
+                </label>
+                <label>Уверенность
+                    <select name="confidence" id="medicalConfidence" required></select>
+                </label>
+                <label>Источник
+                    <input name="source_reference" maxlength="500" placeholder="Документ, рассказ, выписка">
+                </label>
+                <label class="fc-profile-notes">Подробности
+                    <textarea name="details" rows="4" maxlength="20000"></textarea>
+                </label>
+                <div class="fc-profile-notes">
+                    <button class="fc-button fc-button-secondary" type="submit">Добавить медицинскую запись</button>
+                </div>
+            </form>
+        </details>
+
         <details class="fc-card fc-family-tree" id="familyTreeDetails">
             <summary>Семейное древо</summary>
             <p class="fc-profile-intro">Древо показывает только связанные профили вашего аккаунта. Несвязанные люди остаются отдельными карточками.</p>
             <div id="familyTree" class="fc-tree" aria-live="polite"></div>
+        </details>
+
+        <details class="fc-card fc-research" id="discoveryDetails">
+            <summary>Family Discovery — что ещё исследовать</summary>
+            <p class="fc-profile-intro">Раздел показывает пробелы и совпадения только по доступным вам источникам. Он не делает медицинских или исторических выводов автоматически.</p>
+            <button class="fc-button fc-button-secondary" id="refreshDiscovery" type="button">Обновить подсказки</button>
+            <div id="discoverySummary" class="fc-research-list" aria-live="polite"></div>
         </details>
 
         <details class="fc-card fc-research" id="researchDetails">
@@ -187,6 +328,12 @@
 
             <section class="fc-research-section" aria-labelledby="eventSectionTitle">
                 <h3 id="eventSectionTitle">События</h3>
+                <div class="fc-event-map" id="eventMapSection" hidden>
+                    <h4>География событий</h4>
+                    <p>Координаты показываются локально и не передаются внешним картографическим сервисам.</p>
+                    <div id="eventMap" class="fc-event-map-canvas" role="img" aria-label="Схематическая карта мест семейных событий"></div>
+                    <ul id="eventMapList" class="fc-event-map-list"></ul>
+                </div>
                 <div id="eventList" class="fc-research-list"></div>
                 <form id="eventForm" class="fc-research-form">
                     <label>Название события
@@ -206,6 +353,12 @@
                     </label>
                     <label>Место
                         <input name="place" maxlength="180">
+                    </label>
+                    <label>Широта (необязательно)
+                        <input name="latitude" type="number" min="-90" max="90" step="0.000001" inputmode="decimal" placeholder="50.450100">
+                    </label>
+                    <label>Долгота (необязательно)
+                        <input name="longitude" type="number" min="-180" max="180" step="0.000001" inputmode="decimal" placeholder="30.523400">
                     </label>
                     <label>Насколько уверены
                         <select name="confidence" id="eventConfidence" required></select>
@@ -303,7 +456,7 @@
             <section class="fc-attachments" aria-labelledby="attachmentsTitle">
                 <div>
                     <h3 id="attachmentsTitle">Фото, аудио, видео или документ</h3>
-                    <p>До 50 МБ на файл. Материалы доступны только владельцу аккаунта.</p>
+                    <p>До 250 МБ на файл. Большие файлы загружаются частями и продолжатся после обрыва связи.</p>
                 </div>
                 <label class="fc-file-button">
                     <input id="attachmentInput" type="file" accept="image/jpeg,image/png,image/webp,audio/*,video/mp4,video/webm,application/pdf">
@@ -314,6 +467,10 @@
                     <button class="fc-button fc-button-secondary" type="button" id="recordVideo">Записать видео</button>
                     <button class="fc-button fc-button-quiet" type="button" id="stopRecording" hidden>Остановить</button>
                     <span id="recordingState" aria-live="polite">Микрофон и камера включаются только после нажатия.</span>
+                </div>
+                <div class="fc-upload-progress" id="uploadProgress" hidden aria-live="polite">
+                    <progress id="uploadProgressBar" max="100" value="0"></progress>
+                    <span id="uploadProgressLabel">Подготовка загрузки…</span>
                 </div>
                 <div class="fc-attachment-list" id="attachmentList"></div>
             </section>

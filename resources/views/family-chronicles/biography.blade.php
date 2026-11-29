@@ -25,11 +25,13 @@
 </head>
 <body>
 <main>
+    @if(!($archive ?? false))
     <div class="toolbar">
         <a href="{{ route('family-chronicles.index') }}">← К вопросам</a>
         <button type="button" onclick="window.print()">Печать / PDF</button>
         <a href="{{ route('family-chronicles.people.exports.json', ['person' => $biography['person']['id']]) }}">JSON-архив</a>
     </div>
+    @endif
 
     <header>
         <h1>{{ $biography['person']['name'] }}</h1>
@@ -70,7 +72,12 @@
                     @if($answer['attachments'])
                         <ul>
                             @foreach($answer['attachments'] as $attachment)
-                                <li><a href="{{ $attachment['download_url'] }}">{{ $attachment['name'] }}</a>@if($attachment['caption']) — {{ $attachment['caption'] }}@endif</li>
+                                <li>
+                                    <a href="{{ $attachment['download_url'] }}">{{ $attachment['name'] }}</a>@if($attachment['caption']) — {{ $attachment['caption'] }}@endif
+                                    @if($attachment['transcript'])
+                                        <p><strong>Расшифровка@if($attachment['transcript_language']) ({{ $attachment['transcript_language'] }})@endif:</strong> {{ $attachment['transcript'] }}</p>
+                                    @endif
+                                </li>
                             @endforeach
                         </ul>
                     @endif

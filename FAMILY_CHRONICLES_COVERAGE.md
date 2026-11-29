@@ -16,9 +16,9 @@ This file records the honest scope of the lightweight MVP derived from the long-
 | Future-stage suppression | Complete | Uses optional birth year. |
 | Text answers | Complete | Long text, edit, autosave, local recovery. |
 | Answer states and progress | Complete | Draft/answered/deferred/skipped and progress count. |
-| Existing file upload | MVP complete | Private photos/audio/video/PDF, max 50 MB each. |
-| Browser audio/video recording | Deferred | Use file upload in MVP. |
-| Resumable/chunked upload | Deferred | Manual retry after upload failure. |
+| Existing file upload | Complete | Private photos/audio/video/PDF; direct uploads up to 50 MB. |
+| Browser audio/video recording | Complete | Explicit start/stop, visible state and private upload. |
+| Resumable/chunked upload | Complete | Files above 50 MB use 4 MB chunks up to 250 MB, IndexedDB recovery, visible progress, 24-hour sessions and verified idempotent completion; PostgreSQL feature coverage passes. |
 | Accessibility | MVP complete | Large type, keyboard-native controls, labels, responsive layout. Formal WCAG audit deferred. |
 | Localization | Foundation only | Locale stored; Russian UI/data only. |
 | Family graph and relationships | Deferred | Requires a separate data-model phase. |

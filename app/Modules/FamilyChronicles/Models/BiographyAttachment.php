@@ -18,12 +18,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $size
  * @property string|null $sha256
  * @property string|null $caption
+ * @property string|null $transcript
+ * @property string|null $transcript_language
+ * @property string $transcript_status
  * @property-read BiographyAnswer $answer
  */
 class BiographyAttachment extends Model
 {
     /** @var list<string> */
-    protected $fillable = ['user_id', 'biography_answer_id', 'upload_token', 'original_name', 'path', 'mime_type', 'size', 'sha256', 'caption'];
+    protected $fillable = ['user_id', 'biography_answer_id', 'upload_token', 'original_name', 'path', 'mime_type', 'size', 'sha256', 'caption', 'transcript', 'transcript_language', 'transcript_status'];
 
     protected function casts(): array
     {
