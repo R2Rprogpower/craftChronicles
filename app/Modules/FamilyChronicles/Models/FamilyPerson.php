@@ -27,6 +27,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property-read \App\Models\User $user
  * @property-read \Illuminate\Database\Eloquent\Collection<int, BiographyAnswer> $answers
  * @property-read \Illuminate\Database\Eloquent\Collection<int, FamilyRelative> $relatives
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, FamilyRelationship> $relationships
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, FamilyRelationship> $inverseRelationships
+ * @property-read \Illuminate\Database\Eloquent\Relations\Pivot|null $pivot
  */
 class FamilyPerson extends Model
 {
@@ -71,5 +74,17 @@ class FamilyPerson extends Model
     public function relatives(): HasMany
     {
         return $this->hasMany(FamilyRelative::class);
+    }
+
+    /** @return HasMany<FamilyRelationship, $this> */
+    public function relationships(): HasMany
+    {
+        return $this->hasMany(FamilyRelationship::class, 'family_person_id');
+    }
+
+    /** @return HasMany<FamilyRelationship, $this> */
+    public function inverseRelationships(): HasMany
+    {
+        return $this->hasMany(FamilyRelationship::class, 'related_person_id');
     }
 }

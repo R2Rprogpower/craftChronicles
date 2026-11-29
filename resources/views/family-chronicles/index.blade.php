@@ -8,14 +8,30 @@
     <link rel="stylesheet" href="{{ asset('css/family-chronicles.css') }}">
 </head>
 <body>
-<main class="fc-shell" id="familyChronicles"
+<a class="fc-skip-link" href="#familyChronicles">Перейти к содержанию семейной летописи</a>
+<main class="fc-shell" id="familyChronicles" tabindex="-1"
       data-state-url="{{ route('family-chronicles.state', [], false) }}"
       data-people-url="{{ route('family-chronicles.people.store', [], false) }}"
       data-person-update-template="{{ route('family-chronicles.people.update', ['person' => '__ID__'], false) }}"
+      data-biography-template="{{ route('family-chronicles.people.biography', ['person' => '__ID__'], false) }}"
+      data-json-export-template="{{ route('family-chronicles.people.exports.json', ['person' => '__ID__'], false) }}"
+      data-gedcom-export-template="{{ route('family-chronicles.people.exports.gedcom', ['person' => '__ID__'], false) }}"
       data-relative-store-template="{{ route('family-chronicles.relatives.store', ['person' => '__ID__'], false) }}"
       data-relative-delete-template="{{ route('family-chronicles.relatives.destroy', ['relative' => '__ID__'], false) }}"
+      data-graph-url="{{ route('family-chronicles.graph', [], false) }}"
+      data-relationship-store-template="{{ route('family-chronicles.relationships.store', ['person' => '__ID__'], false) }}"
+      data-relationship-update-template="{{ route('family-chronicles.relationships.update', ['relationship' => '__ID__'], false) }}"
+      data-relationship-delete-template="{{ route('family-chronicles.relationships.destroy', ['relationship' => '__ID__'], false) }}"
+      data-research-url="{{ route('family-chronicles.research.index', [], false) }}"
+      data-event-store-url="{{ route('family-chronicles.events.store', [], false) }}"
+      data-event-delete-template="{{ route('family-chronicles.events.destroy', ['event' => '__ID__'], false) }}"
+      data-event-attachment-store-template="{{ route('family-chronicles.events.attachments.store', ['event' => '__EVENT__', 'attachment' => '__ATTACHMENT__'], false) }}"
+      data-event-attachment-delete-template="{{ route('family-chronicles.events.attachments.destroy', ['event' => '__EVENT__', 'attachment' => '__ATTACHMENT__'], false) }}"
+      data-claim-store-url="{{ route('family-chronicles.claims.store', [], false) }}"
+      data-claim-delete-template="{{ route('family-chronicles.claims.destroy', ['claim' => '__ID__'], false) }}"
       data-answers-url="{{ route('family-chronicles.answers.store', [], false) }}"
       data-attachment-store-template="{{ route('family-chronicles.attachments.store', ['answer' => '__ID__'], false) }}"
+      data-attachment-update-template="{{ route('family-chronicles.attachments.update', ['attachment' => '__ID__'], false) }}"
       data-attachment-delete-template="{{ route('family-chronicles.attachments.destroy', ['attachment' => '__ID__'], false) }}">
     <header class="fc-header">
         <div>
@@ -32,7 +48,7 @@
     <section class="fc-card fc-person-panel" aria-labelledby="peopleTitle">
         <div>
             <h2 id="peopleTitle">О чьей жизни рассказываем?</h2>
-            <div class="fc-person-list" id="personList" aria-live="polite"></div>
+            <div class="fc-person-list" id="personList" role="tablist" aria-label="Профили людей" aria-live="polite"></div>
         </div>
         <details class="fc-add-person" id="addPersonDetails">
             <summary>+ Добавить человека</summary>
@@ -56,7 +72,7 @@
             <strong id="progressLabel">0 из {{ $questionCount }}</strong>
             <span>вопросов получили ответ</span>
         </div>
-        <div class="fc-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="fc-progress-track" role="progressbar" aria-labelledby="progressLabel" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
             <span id="progressBar"></span>
         </div>
     </section>
@@ -65,6 +81,11 @@
         <details class="fc-card fc-profile" id="profileDetails">
             <summary>Профиль человека и родственники</summary>
             <p class="fc-profile-intro">Эти данные помогают скрывать неподходящие вопросы и подставлять имена родственников. Поля можно оставить пустыми.</p>
+            <div class="fc-profile-exports">
+                <a class="fc-button fc-button-secondary" id="biographyLink" href="#" target="_blank" rel="noopener">Открыть биографию</a>
+                <a class="fc-button fc-button-quiet" id="jsonExportLink" href="#">Скачать JSON-архив</a>
+                <a class="fc-button fc-button-quiet" id="gedcomExportLink" href="#">Скачать GEDCOM</a>
+            </div>
 
             <form id="profileForm" class="fc-profile-form">
                 <label>Имя
@@ -94,6 +115,14 @@
                 <label>Профессия или занятие
                     <input name="occupation" maxlength="160">
                 </label>
+                <label>Язык интерфейса
+                    <select name="locale">
+                        <option value="ru">Русский</option>
+                        <option value="uk">Українська</option>
+                        <option value="en">English</option>
+                    </select>
+                    <small>Авторские вопросы пока показываются по-русски с явным fallback.</small>
+                </label>
                 <label class="fc-profile-notes">Дополнительные сведения
                     <textarea name="profile_notes" rows="3" maxlength="5000" placeholder="Например: переезды, языки, вера, важные особенности биографии"></textarea>
                 </label>
@@ -107,7 +136,8 @@
             </form>
 
             <div class="fc-relatives">
-                <h3>Родственники</h3>
+                <h3>Известные родственники без отдельного профиля</h3>
+                <p class="fc-profile-intro">Используйте этот список, если родственник упомянут в рассказе, но его отдельная биография пока не создаётся.</p>
                 <div id="relativeList" class="fc-relative-list"></div>
                 <form id="relativeForm" class="fc-relative-form">
                     <label>Кем приходится
@@ -122,13 +152,123 @@
                     <button class="fc-button fc-button-secondary" type="submit">Добавить родственника</button>
                 </form>
             </div>
+
+            <div class="fc-relatives fc-linked-relatives">
+                <h3>Связанные профили</h3>
+                <p class="fc-profile-intro">Свяжите двух уже созданных людей. Обратная связь появится автоматически в обоих профилях.</p>
+                <div id="linkedRelationshipList" class="fc-relative-list"></div>
+                <form id="linkedRelationshipForm" class="fc-relative-form">
+                    <label>Человек
+                        <select name="related_person_id" id="linkedPerson" required></select>
+                    </label>
+                    <label>Кем приходится этому человеку
+                        <select name="relationship" id="linkedRelationshipType" required></select>
+                    </label>
+                    <label class="fc-profile-notes">Примечание к связи
+                        <input name="notes" maxlength="1000" placeholder="Например: приёмная мама или второй брак">
+                    </label>
+                    <button class="fc-button fc-button-secondary" type="submit">Связать профили</button>
+                </form>
+            </div>
+        </details>
+
+        <details class="fc-card fc-family-tree" id="familyTreeDetails">
+            <summary>Семейное древо</summary>
+            <p class="fc-profile-intro">Древо показывает только связанные профили вашего аккаунта. Несвязанные люди остаются отдельными карточками.</p>
+            <div id="familyTree" class="fc-tree" aria-live="polite"></div>
+        </details>
+
+        <details class="fc-card fc-research" id="researchDetails">
+            <summary>Семейная хронология и свидетельства</summary>
+            <p class="fc-profile-intro">События и рассказы хранятся отдельно. Если родственники помнят одно событие по-разному, добавьте несколько свидетельств — приложение сохранит обе версии.</p>
+            <label class="fc-research-search">Поиск по хронологии
+                <input id="researchSearch" type="search" maxlength="100" placeholder="Имя, место, событие, источник или фраза">
+            </label>
+
+            <section class="fc-research-section" aria-labelledby="eventSectionTitle">
+                <h3 id="eventSectionTitle">События</h3>
+                <div id="eventList" class="fc-research-list"></div>
+                <form id="eventForm" class="fc-research-form">
+                    <label>Название события
+                        <input name="title" required maxlength="180" placeholder="Например: переезд в Харьков">
+                    </label>
+                    <label>Тип
+                        <select name="event_type" id="eventType" required></select>
+                    </label>
+                    <label>Точная дата
+                        <input name="occurred_on" type="date">
+                    </label>
+                    <label>Или год
+                        <input name="occurred_year" type="number" min="1700" max="{{ now()->year }}" inputmode="numeric">
+                    </label>
+                    <label>Точность даты
+                        <select name="date_precision" id="eventDatePrecision" required></select>
+                    </label>
+                    <label>Место
+                        <input name="place" maxlength="180">
+                    </label>
+                    <label>Насколько уверены
+                        <select name="confidence" id="eventConfidence" required></select>
+                    </label>
+                    <fieldset class="fc-profile-notes">
+                        <legend>Участники события</legend>
+                        <div id="eventPeople" class="fc-person-checkboxes"></div>
+                    </fieldset>
+                    <label class="fc-profile-notes">Описание
+                        <textarea name="description" rows="4" maxlength="20000"></textarea>
+                    </label>
+                    <div class="fc-profile-notes">
+                        <button class="fc-button fc-button-secondary" type="submit">Добавить событие</button>
+                    </div>
+                </form>
+            </section>
+
+            <section class="fc-research-section" aria-labelledby="claimSectionTitle">
+                <h3 id="claimSectionTitle">Свидетельства и версии</h3>
+                <div id="claimList" class="fc-research-list"></div>
+                <form id="claimForm" class="fc-research-form">
+                    <label>О ком рассказ
+                        <select name="subject_person_id" id="claimSubject" required></select>
+                    </label>
+                    <label>Кто рассказал
+                        <select name="author_person_id" id="claimAuthor"></select>
+                    </label>
+                    <label>Связанное событие
+                        <select name="family_life_event_id" id="claimEvent"></select>
+                    </label>
+                    <label>Тема или утверждение
+                        <input name="topic" required maxlength="180" placeholder="Например: год переезда">
+                    </label>
+                    <label>Тип источника
+                        <select name="source_type" id="claimSourceType" required></select>
+                    </label>
+                    <label>Ссылка или описание источника
+                        <input name="source_reference" maxlength="500" placeholder="Архив, письмо, номер документа">
+                    </label>
+                    <label>Насколько уверены
+                        <select name="confidence" id="claimConfidence" required></select>
+                    </label>
+                    <label>Статус проверки
+                        <select name="status" id="claimStatus" required></select>
+                    </label>
+                    <label class="fc-profile-notes">Что именно известно
+                        <textarea name="statement" rows="4" required maxlength="50000"></textarea>
+                    </label>
+                    <div class="fc-profile-notes">
+                        <button class="fc-button fc-button-secondary" type="submit">Сохранить свидетельство</button>
+                    </div>
+                </form>
+            </section>
         </details>
 
         <nav class="fc-modes" aria-label="Режим вопросов">
-            <button type="button" class="fc-mode is-active" data-mode="daily">Вопрос дня</button>
-            <button type="button" class="fc-mode" data-mode="story">История по порядку</button>
-            <button type="button" class="fc-mode" data-mode="random">Случайный вопрос</button>
+            <button type="button" class="fc-mode is-active" data-mode="daily" aria-pressed="true">Вопрос дня</button>
+            <button type="button" class="fc-mode" data-mode="story" aria-pressed="false">История по порядку</button>
+            <button type="button" class="fc-mode" data-mode="explorer" aria-pressed="false">Исследовать тему</button>
+            <button type="button" class="fc-mode" data-mode="interview" aria-pressed="false">Интервью</button>
+            <button type="button" class="fc-mode" data-mode="random" aria-pressed="false">Случайный вопрос</button>
         </nav>
+        <p class="fc-mode-hint" id="modeHint">Один стабильный вопрос на сегодня.</p>
 
         <section class="fc-card fc-filters" aria-label="Фильтры вопросов">
             <label>Тема
@@ -148,6 +288,11 @@
             </div>
             <h2 id="questionText">Выберите человека, чтобы начать.</h2>
 
+            <section class="fc-follow-ups" id="followUpSection" aria-labelledby="followUpTitle" hidden>
+                <h3 id="followUpTitle">Если хочется рассказать подробнее</h3>
+                <div id="followUpList"></div>
+            </section>
+
             <label class="fc-answer-label" for="answerText">Ваш рассказ</label>
             <textarea id="answerText" rows="10" maxlength="100000" placeholder="Можно писать свободно и возвращаться к ответу позже. Черновик сохранится автоматически."></textarea>
             <div class="fc-save-line">
@@ -164,6 +309,12 @@
                     <input id="attachmentInput" type="file" accept="image/jpeg,image/png,image/webp,audio/*,video/mp4,video/webm,application/pdf">
                     Добавить файл
                 </label>
+                <div class="fc-recorder" id="audioRecorder">
+                    <button class="fc-button fc-button-secondary" type="button" id="recordAudio">Записать аудио</button>
+                    <button class="fc-button fc-button-secondary" type="button" id="recordVideo">Записать видео</button>
+                    <button class="fc-button fc-button-quiet" type="button" id="stopRecording" hidden>Остановить</button>
+                    <span id="recordingState" aria-live="polite">Микрофон и камера включаются только после нажатия.</span>
+                </div>
                 <div class="fc-attachment-list" id="attachmentList"></div>
             </section>
 
@@ -174,6 +325,12 @@
                 <button class="fc-button fc-button-next" type="button" id="nextQuestion">Следующий →</button>
             </div>
         </article>
+
+        <details class="fc-card fc-archive" id="archiveDetails">
+            <summary>Архив материалов этого человека</summary>
+            <p class="fc-profile-intro">Все загруженные фото, записи, видео и документы собраны здесь. Доступ остаётся приватным.</p>
+            <div id="archiveList" class="fc-archive-list"></div>
+        </details>
     </section>
 
     <section class="fc-card fc-empty" id="emptyState">

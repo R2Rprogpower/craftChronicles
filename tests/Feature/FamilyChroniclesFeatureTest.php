@@ -6,7 +6,10 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Modules\FamilyChronicles\Models\BiographyAnswer;
+use App\Modules\FamilyChronicles\Models\BiographyAttachment;
+use App\Modules\FamilyChronicles\Models\FamilyLifeEvent;
 use App\Modules\FamilyChronicles\Models\FamilyPerson;
+use App\Modules\FamilyChronicles\Models\FamilyRelationship;
 use App\Modules\FamilyChronicles\Services\QuestionBank;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -132,11 +135,24 @@ class FamilyChroniclesFeatureTest extends TestCase
                 'file' => UploadedFile::fake()->create('family-photo.jpg', 10, 'image/jpeg'),
             ])
             ->assertCreated()
-            ->assertJsonPath('attachment.name', 'family-photo.jpg');
+            ->assertJsonPath('attachment.name', 'family-photo.jpg')
+            ->assertJsonPath('attachment.sha256', fn (mixed $checksum): bool => is_string($checksum) && strlen($checksum) === 64);
 
         $attachmentId = (int) $response->json('attachment.id');
         $path = (string) $this->app['db']->table('biography_attachments')->where('id', $attachmentId)->value('path');
         Storage::disk('local')->assertExists($path);
+
+        Storage::disk('local')->put($path, 'corrupted after upload');
+        $this->actingAs($user)
+            ->get("/family-chronicles/attachments/{$attachmentId}")
+            ->assertStatus(409);
+
+        $this->actingAs($user)
+            ->patchJson("/family-chronicles/attachments/{$attachmentId}", [
+                'caption' => 'Подпись и источник фотографии',
+            ])
+            ->assertOk()
+            ->assertJsonPath('attachment.caption', 'Подпись и источник фотографии');
 
         $this->actingAs($user)
             ->deleteJson("/family-chronicles/attachments/{$attachmentId}")
@@ -146,10 +162,43 @@ class FamilyChroniclesFeatureTest extends TestCase
         $this->assertDatabaseMissing('biography_attachments', ['id' => $attachmentId]);
     }
 
+    public function test_retried_attachment_upload_is_idempotent(): void
+    {
+        Storage::fake('local');
+        $user = User::factory()->create();
+        $person = FamilyPerson::query()->create([
+            'user_id' => $user->id,
+            'name' => 'Анна',
+            'locale' => 'ru',
+        ]);
+        $answer = $this->createBiographyAnswer($user, $person);
+        $token = '95d65de7-2fbb-4c88-9eef-1a4b9a4b4330';
+
+        $first = $this->actingAs($user)
+            ->postJson("/family-chronicles/answers/{$answer->id}/attachments", [
+                'upload_token' => $token,
+                'file' => UploadedFile::fake()->create('interview.webm', 12, 'audio/webm'),
+            ])
+            ->assertCreated();
+        $attachmentId = (int) $first->json('attachment.id');
+
+        $this->actingAs($user)
+            ->postJson("/family-chronicles/answers/{$answer->id}/attachments", [
+                'upload_token' => $token,
+                'file' => UploadedFile::fake()->create('interview.webm', 12, 'audio/webm'),
+            ])
+            ->assertOk()
+            ->assertJsonPath('replayed', true)
+            ->assertJsonPath('attachment.id', $attachmentId);
+
+        $this->assertDatabaseCount('biography_attachments', 1);
+        $this->assertCount(1, Storage::disk('local')->allFiles('family-chronicles'));
+    }
+
     public function test_question_bank_is_large_and_avoids_future_life_stages(): void
     {
         $bank = new QuestionBank;
-        $this->assertGreaterThanOrEqual(150, count($bank->all()));
+        $this->assertGreaterThanOrEqual(1000, count($bank->all()));
 
         $questionsForTeenager = $bank->availableFor((int) now()->format('Y') - 14);
         $this->assertNotEmpty($questionsForTeenager);
@@ -240,5 +289,421 @@ class FamilyChroniclesFeatureTest extends TestCase
             'Людмила',
             (string) $completeQuestions->firstWhere('key', 'relative-person-tradition')['text'],
         );
+    }
+
+    public function test_owner_can_link_people_and_receive_reciprocal_relationship_and_graph(): void
+    {
+        $user = User::factory()->create();
+        $son = FamilyPerson::query()->create([
+            'user_id' => $user->id,
+            'name' => 'Алексей',
+            'gender' => 'male',
+            'locale' => 'ru',
+            'relatives_complete' => true,
+        ]);
+        $mother = FamilyPerson::query()->create([
+            'user_id' => $user->id,
+            'name' => 'Мария',
+            'gender' => 'female',
+            'birth_year' => 1958,
+            'locale' => 'ru',
+        ]);
+
+        $created = $this->actingAs($user)
+            ->postJson("/family-chronicles/people/{$son->id}/relationships", [
+                'related_person_id' => $mother->id,
+                'relationship' => 'mother',
+                'notes' => 'Биологическая мама',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('relationship.relationship', 'mother')
+            ->assertJsonPath('relationship.related_person.name', 'Мария');
+        $relationshipId = (int) $created->json('relationship.id');
+
+        $this->assertDatabaseHas('family_relationships', [
+            'id' => $relationshipId,
+            'family_person_id' => $son->id,
+            'related_person_id' => $mother->id,
+            'relationship' => 'mother',
+            'inverse_relationship' => 'son',
+        ]);
+
+        $sonState = $this->actingAs($user)
+            ->getJson("/family-chronicles/state?person_id={$son->id}")
+            ->assertOk()
+            ->assertJsonPath('linked_relationships.0.relationship', 'mother')
+            ->assertJsonPath('linked_relationships.0.related_person.name', 'Мария');
+        $sonQuestions = collect($sonState->json('questions'));
+        $this->assertStringContainsString(
+            'мама по имени Мария',
+            (string) $sonQuestions->firstWhere('key', 'relative-mother-recipe')['text'],
+        );
+
+        $this->actingAs($user)
+            ->getJson("/family-chronicles/state?person_id={$mother->id}")
+            ->assertOk()
+            ->assertJsonPath('linked_relationships.0.relationship', 'son')
+            ->assertJsonPath('linked_relationships.0.related_person.name', 'Алексей');
+
+        $this->actingAs($user)
+            ->getJson('/family-chronicles/graph')
+            ->assertOk()
+            ->assertJsonCount(2, 'nodes')
+            ->assertJsonCount(1, 'edges')
+            ->assertJsonPath('edges.0.relationship', 'mother')
+            ->assertJsonPath('edges.0.inverse_relationship', 'son');
+
+        $this->actingAs($user)
+            ->patchJson("/family-chronicles/relationships/{$relationshipId}", [
+                'perspective_person_id' => $mother->id,
+                'relationship' => 'child',
+                'notes' => 'Уточнённая связь',
+            ])
+            ->assertOk()
+            ->assertJsonPath('relationship.relationship', 'child')
+            ->assertJsonPath('relationship.notes', 'Уточнённая связь');
+
+        $this->actingAs($user)
+            ->deleteJson("/family-chronicles/relationships/{$relationshipId}")
+            ->assertOk();
+        $this->assertDatabaseMissing('family_relationships', ['id' => $relationshipId]);
+    }
+
+    public function test_relationships_reject_self_links_duplicates_and_cross_account_people(): void
+    {
+        $owner = User::factory()->create();
+        $outsider = User::factory()->create();
+        $first = FamilyPerson::query()->create([
+            'user_id' => $owner->id,
+            'name' => 'Первый',
+            'locale' => 'ru',
+        ]);
+        $second = FamilyPerson::query()->create([
+            'user_id' => $owner->id,
+            'name' => 'Второй',
+            'locale' => 'ru',
+        ]);
+        $foreign = FamilyPerson::query()->create([
+            'user_id' => $outsider->id,
+            'name' => 'Чужой профиль',
+            'locale' => 'ru',
+        ]);
+
+        $this->actingAs($owner)
+            ->postJson("/family-chronicles/people/{$first->id}/relationships", [
+                'related_person_id' => $first->id,
+                'relationship' => 'sibling',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('related_person_id');
+
+        $this->actingAs($owner)
+            ->postJson("/family-chronicles/people/{$first->id}/relationships", [
+                'related_person_id' => $foreign->id,
+                'relationship' => 'sibling',
+            ])
+            ->assertNotFound();
+
+        $this->actingAs($owner)
+            ->postJson("/family-chronicles/people/{$first->id}/relationships", [
+                'related_person_id' => $second->id,
+                'relationship' => 'sibling',
+            ])
+            ->assertCreated();
+
+        $this->actingAs($owner)
+            ->postJson("/family-chronicles/people/{$second->id}/relationships", [
+                'related_person_id' => $first->id,
+                'relationship' => 'sibling',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('related_person_id');
+    }
+
+    public function test_owner_can_create_private_life_event_with_multiple_people(): void
+    {
+        $owner = User::factory()->create();
+        $outsider = User::factory()->create();
+        $mother = FamilyPerson::query()->create([
+            'user_id' => $owner->id,
+            'name' => 'Мария',
+            'locale' => 'ru',
+        ]);
+        $daughter = FamilyPerson::query()->create([
+            'user_id' => $owner->id,
+            'name' => 'Анна',
+            'locale' => 'ru',
+        ]);
+        $foreign = FamilyPerson::query()->create([
+            'user_id' => $outsider->id,
+            'name' => 'Чужой человек',
+            'locale' => 'ru',
+        ]);
+
+        $created = $this->actingAs($owner)->postJson('/family-chronicles/events', [
+            'title' => 'Переезд в Киев',
+            'event_type' => 'relocation',
+            'occurred_on' => null,
+            'occurred_year' => 1998,
+            'date_precision' => 'approximate',
+            'place' => 'Киев',
+            'description' => 'Семья переехала вместе.',
+            'confidence' => 'likely',
+            'people' => [
+                ['id' => $mother->id, 'role' => 'мама'],
+                ['id' => $daughter->id, 'role' => 'дочь'],
+            ],
+        ])->assertCreated()
+            ->assertJsonPath('event.title', 'Переезд в Киев')
+            ->assertJsonPath('event.people.0.name', 'Мария')
+            ->assertJsonCount(2, 'event.people');
+
+        $eventId = (int) $created->json('event.id');
+        $this->assertDatabaseHas('family_life_events', [
+            'id' => $eventId,
+            'user_id' => $owner->id,
+            'occurred_year' => 1998,
+        ]);
+        $this->assertDatabaseCount('family_life_event_people', 2);
+
+        $this->actingAs($owner)
+            ->getJson("/family-chronicles/research?person_id={$daughter->id}")
+            ->assertOk()
+            ->assertJsonCount(1, 'events')
+            ->assertJsonPath('events.0.id', $eventId);
+
+        $this->actingAs($owner)
+            ->getJson("/family-chronicles/research?person_id={$daughter->id}&q=Киев")
+            ->assertOk()
+            ->assertJsonCount(1, 'events');
+        $this->actingAs($owner)
+            ->getJson("/family-chronicles/research?person_id={$daughter->id}&q=Одесса")
+            ->assertOk()
+            ->assertJsonCount(0, 'events');
+
+        $this->actingAs($outsider)
+            ->getJson("/family-chronicles/research?person_id={$daughter->id}")
+            ->assertNotFound();
+
+        $this->actingAs($owner)->postJson('/family-chronicles/events', [
+            'title' => 'Недопустимое событие',
+            'event_type' => 'other',
+            'date_precision' => 'unknown',
+            'confidence' => 'uncertain',
+            'people' => [['id' => $foreign->id]],
+        ])->assertNotFound();
+    }
+
+    public function test_conflicting_claims_are_preserved_as_separate_versions(): void
+    {
+        $user = User::factory()->create();
+        $person = FamilyPerson::query()->create([
+            'user_id' => $user->id,
+            'name' => 'Николай',
+            'locale' => 'ru',
+        ]);
+
+        foreach ([
+            ['statement' => 'Переезд произошёл в 1972 году.', 'confidence' => 'likely'],
+            ['statement' => 'Переезд произошёл в 1974 году.', 'confidence' => 'disputed'],
+        ] as $version) {
+            $this->actingAs($user)->postJson('/family-chronicles/claims', [
+                'subject_person_id' => $person->id,
+                'author_person_id' => null,
+                'family_life_event_id' => null,
+                'topic' => 'Год переезда',
+                'statement' => $version['statement'],
+                'source_type' => 'testimony',
+                'source_reference' => 'Семейный разговор',
+                'confidence' => $version['confidence'],
+                'status' => 'unverified',
+            ])->assertCreated();
+        }
+
+        $this->assertDatabaseCount('family_claims', 2);
+        $this->actingAs($user)
+            ->getJson("/family-chronicles/research?person_id={$person->id}")
+            ->assertOk()
+            ->assertJsonCount(2, 'claims')
+            ->assertJsonFragment(['statement' => 'Переезд произошёл в 1972 году.'])
+            ->assertJsonFragment(['statement' => 'Переезд произошёл в 1974 году.']);
+    }
+
+    public function test_event_evidence_is_private_and_cannot_cross_accounts(): void
+    {
+        $owner = User::factory()->create();
+        $outsider = User::factory()->create();
+        $ownerPerson = FamilyPerson::query()->create([
+            'user_id' => $owner->id,
+            'name' => 'Владелец истории',
+            'locale' => 'ru',
+        ]);
+        $outsiderPerson = FamilyPerson::query()->create([
+            'user_id' => $outsider->id,
+            'name' => 'Другой пользователь',
+            'locale' => 'ru',
+        ]);
+        $ownerAnswer = $this->createBiographyAnswer($owner, $ownerPerson);
+        $outsiderAnswer = $this->createBiographyAnswer($outsider, $outsiderPerson);
+        $ownerAttachment = $this->createBiographyAttachment($owner, $ownerAnswer, 'owner.pdf');
+        $foreignAttachment = $this->createBiographyAttachment($outsider, $outsiderAnswer, 'foreign.pdf');
+        $event = FamilyLifeEvent::query()->create([
+            'user_id' => $owner->id,
+            'title' => 'Семейное событие',
+            'event_type' => 'other',
+            'date_precision' => 'unknown',
+            'confidence' => 'uncertain',
+        ]);
+        $event->people()->attach($ownerPerson->id, ['user_id' => $owner->id]);
+
+        $this->actingAs($owner)
+            ->postJson("/family-chronicles/events/{$event->id}/attachments/{$ownerAttachment->id}")
+            ->assertOk();
+        $this->assertDatabaseHas('family_life_event_attachments', [
+            'family_life_event_id' => $event->id,
+            'biography_attachment_id' => $ownerAttachment->id,
+        ]);
+
+        $this->actingAs($owner)
+            ->postJson("/family-chronicles/events/{$event->id}/attachments/{$foreignAttachment->id}")
+            ->assertNotFound();
+        $this->actingAs($outsider)
+            ->deleteJson("/family-chronicles/events/{$event->id}/attachments/{$ownerAttachment->id}")
+            ->assertNotFound();
+    }
+
+    public function test_private_biography_and_json_export_include_owned_story_only(): void
+    {
+        $owner = User::factory()->create();
+        $outsider = User::factory()->create();
+        $person = FamilyPerson::query()->create([
+            'user_id' => $owner->id,
+            'name' => 'Елена',
+            'birth_year' => 1948,
+            'locale' => 'ru',
+        ]);
+        $answer = $this->createBiographyAnswer($owner, $person);
+        $answer->update([
+            'status' => 'answered',
+            'text' => 'История, которая войдёт в биографию.',
+            'answered_at' => now(),
+        ]);
+
+        $this->actingAs($owner)
+            ->get("/family-chronicles/people/{$person->id}/biography")
+            ->assertOk()
+            ->assertSee('Елена')
+            ->assertSee('История, которая войдёт в биографию.');
+
+        $export = $this->actingAs($owner)
+            ->get("/family-chronicles/people/{$person->id}/exports/json")
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/json; charset=UTF-8')
+            ->assertJsonPath('schema_version', 1)
+            ->assertJsonPath('person.name', 'Елена')
+            ->assertJsonPath('answers.0.text', 'История, которая войдёт в биографию.');
+        $this->assertStringContainsString('attachment;', (string) $export->headers->get('Content-Disposition'));
+
+        $this->actingAs($outsider)
+            ->get("/family-chronicles/people/{$person->id}/biography")
+            ->assertNotFound();
+        $this->actingAs($outsider)
+            ->get("/family-chronicles/people/{$person->id}/exports/json")
+            ->assertNotFound();
+    }
+
+    public function test_owner_can_export_connected_family_as_private_gedcom(): void
+    {
+        $owner = User::factory()->create();
+        $outsider = User::factory()->create();
+        $son = FamilyPerson::query()->create([
+            'user_id' => $owner->id,
+            'name' => "Алексей\nРагимов",
+            'birth_date' => '1988-04-03',
+            'gender' => 'male',
+            'birth_place' => 'Киев',
+            'locale' => 'ru',
+        ]);
+        $mother = FamilyPerson::query()->create([
+            'user_id' => $owner->id,
+            'name' => 'Мария Рагимова',
+            'birth_year' => 1960,
+            'gender' => 'female',
+            'locale' => 'ru',
+        ]);
+        FamilyRelationship::query()->create([
+            'user_id' => $owner->id,
+            'family_person_id' => $son->id,
+            'related_person_id' => $mother->id,
+            'pair_key' => FamilyRelationship::pairKey($son->id, $mother->id),
+            'relationship' => 'mother',
+            'inverse_relationship' => 'son',
+        ]);
+
+        $response = $this->actingAs($owner)
+            ->get("/family-chronicles/people/{$son->id}/exports/gedcom")
+            ->assertOk()
+            ->assertHeader('Content-Type', 'text/vnd.gedcom; charset=UTF-8');
+
+        $gedcom = (string) $response->getContent();
+        $this->assertStringContainsString("0 HEAD\r\n", $gedcom);
+        $this->assertStringContainsString("1 CHAR UTF-8\r\n", $gedcom);
+        $this->assertStringContainsString("0 @I{$son->id}@ INDI\r\n", $gedcom);
+        $this->assertStringContainsString('1 NAME Алексей Рагимов', $gedcom);
+        $this->assertStringContainsString('2 DATE 03 APR 1988', $gedcom);
+        $this->assertStringContainsString("1 WIFE @I{$mother->id}@", $gedcom);
+        $this->assertStringContainsString("1 CHIL @I{$son->id}@", $gedcom);
+        $this->assertStringEndsWith("0 TRLR\r\n", $gedcom);
+
+        $this->actingAs($outsider)
+            ->get("/family-chronicles/people/{$son->id}/exports/gedcom")
+            ->assertNotFound();
+    }
+
+    public function test_profile_locale_localizes_stable_metadata_and_discloses_russian_question_fallback(): void
+    {
+        $user = User::factory()->create();
+        $person = FamilyPerson::query()->create([
+            'user_id' => $user->id,
+            'name' => 'Олена',
+            'birth_year' => 1975,
+            'locale' => 'uk',
+        ]);
+
+        $this->actingAs($user)
+            ->getJson("/family-chronicles/state?person_id={$person->id}")
+            ->assertOk()
+            ->assertJsonPath('locale', 'uk')
+            ->assertJsonPath('localization.interface', 'uk')
+            ->assertJsonPath('localization.questions', 'ru')
+            ->assertJsonPath('localization.fallback', 'ru')
+            ->assertJsonPath('categories.roots', 'Походження та родовід')
+            ->assertJsonPath('relationship_types.father', 'Тато');
+    }
+
+    private function createBiographyAnswer(User $user, FamilyPerson $person): BiographyAnswer
+    {
+        return BiographyAnswer::query()->create([
+            'user_id' => $user->id,
+            'family_person_id' => $person->id,
+            'question_key' => (new QuestionBank)->all()[0]['key'],
+            'status' => 'draft',
+            'text' => 'Текст для вложения',
+        ]);
+    }
+
+    private function createBiographyAttachment(
+        User $user,
+        BiographyAnswer $answer,
+        string $name,
+    ): BiographyAttachment {
+        return BiographyAttachment::query()->create([
+            'user_id' => $user->id,
+            'biography_answer_id' => $answer->id,
+            'original_name' => $name,
+            'path' => "family-chronicles/{$name}",
+            'mime_type' => 'application/pdf',
+            'size' => 100,
+        ]);
     }
 }

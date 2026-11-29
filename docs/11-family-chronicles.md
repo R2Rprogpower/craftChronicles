@@ -12,9 +12,19 @@ Unauthenticated users are redirected to the existing `/login` page.
 
 - Multiple independent application users through the existing authentication system.
 - Multiple people within each user's private family workspace.
+- Canonical links between owned profiles with automatically computed inverse
+  relationships, duplicate/self-link protection, and a private family graph.
+- Family life events with participants, date precision, place, confidence and
+  a readable chronology per person.
+- Separate testimony/claim records with author, subject, provenance,
+  confidence and verification status. Conflicting versions remain separate.
+- Existing private uploads can be attached to and detached from life events as
+  source evidence without exposing storage paths.
 - Extended profile per person: exact birth date, gender, birth place,
   residence, occupation, freeform notes, and named relatives.
-- 584 stable, curated questions across 15 thematic categories.
+- More than 1,000 stable questions across 15 thematic categories, combining
+  individually curated prompts with 48 curated longitudinal themes rendered
+  consistently across 11 life stages.
 - 92 questions in «Родственники и семейные традиции», mixing broad prompts
   with concrete prompts about celebrations, food, hospitality, everyday
   rituals, heirlooms, migration, family roles, and intergenerational change.
@@ -33,15 +43,31 @@ Unauthenticated users are redirected to the existing `/login` page.
 - Stable question of the day per user, person, and calendar date.
 - Story mode with chronological ordering.
 - Random mode with category and life-stage filters.
+- Explorer mode for open-ended browsing within a selected topic and life stage.
+- Interview mode with stable linked follow-up prompts that can be inserted into
+  the same autosaved narrative without creating duplicate question records.
 - Text answers up to 100,000 characters.
 - Browser autosave after a short pause.
 - Local browser draft backup for temporary network failures.
+- IndexedDB-backed upload queue with stable UUID replay tokens, so a reload or
+  temporary network failure can retry without creating duplicate attachments.
 - Answered, draft, deferred, and skipped states.
 - Private uploads for JPEG, PNG, WebP, MP3, WAV, OGG, WebM, MP4, QuickTime video, and PDF.
-- 50 MB application upload limit per file.
+- Explicit browser microphone recording with a visible timer and stop control;
+  the browser releases the microphone before private upload.
+- Per-person archive view across all answer attachments.
+- 50 MB application upload limit per file. Browser recordings use the same
+  validated private upload path and limit.
 - Private file download through an authenticated ownership check; uploads are not exposed through a public storage URL.
+- SHA-256 checksums are recorded at upload, included in export metadata and
+  verified before download; corrupted originals fail closed with HTTP 409.
 - Progress bar per person.
 - Responsive large-type interface intended for older users.
+- GEDCOM 5.5.1 UTF-8 and schema-versioned JSON downloads protected by the same
+  ownership checks as the biography.
+- RU/UK/EN profile locale for stable categories, periods and relationship
+  labels. Question text currently falls back explicitly to Russian until
+  editorial translations are approved.
 
 ## Data model
 
@@ -49,11 +75,16 @@ Unauthenticated users are redirected to the existing `/login` page.
 | --- | --- |
 | `family_people` | People whose biographies are being collected; owned by one application user. |
 | `family_relatives` | Named relatives used for question personalization and explicit filtering. |
+| `family_relationships` | Canonical links between two owned person profiles, including the inverse relationship. |
+| `family_life_events` | Dated or approximate events in the family chronology. |
+| `family_life_event_people` | Participants and their roles in an event. |
+| `family_claims` | Independent testimony and potentially conflicting versions of a fact. |
+| `family_life_event_attachments` | Private evidence files linked to events. |
 | `biography_answers` | One current answer/state for a person and stable question key. |
 | `biography_attachments` | Private files linked to an answer. |
 | `biography_daily_questions` | Stable question-of-the-day selection. |
 
-The question bank lives in `QuestionBank.php` and dedicated question-set classes rather than database rows. Stable keys allow the wording and collection to evolve without copying 584 rows for every user.
+The question bank lives in `QuestionBank.php` and dedicated question-set classes rather than database rows. Stable keys allow the wording and collection to evolve without copying 1,002 rows for every user.
 
 The family-traditions prompts were designed using oral-history interviewing
 principles from the [Smithsonian Folklife and Oral History Interviewing
@@ -102,18 +133,27 @@ Open `http://localhost:8080/family-chronicles` after signing in.
 
 ```bash
 php artisan test tests/Feature/FamilyChroniclesFeatureTest.php
+npm run test:e2e:family:docker
 ```
 
-The focused suite verifies authentication, user isolation, stable daily questions, answer persistence, private upload/deletion, question-bank size, and future-stage exclusion.
+The focused PHP suite verifies authentication, user isolation, stable daily
+questions, answer persistence, private uploads/replay, question-bank size,
+genealogy, evidence, GEDCOM and localization contracts. The Docker E2E command
+creates and removes its own PostgreSQL/Redis/application stack and runs
+Playwright + axe on desktop and mobile.
 
 ## Known MVP limitations
 
-- Russian UI and question text only; the person locale is stored for future localization.
+- Core dynamic metadata supports RU/UK/EN. The 1,002 author-edited question
+  texts and follow-ups still use an explicit Russian fallback.
 - New users can create a private account through the web registration page.
-- Files can be uploaded, but direct in-browser microphone/camera recording is deferred.
-- No family tree, relationship graph, GEDCOM, narrative book generation, transcription, notifications, or AI processing yet.
+- Browser microphone/camera recording is implemented locally and uses the same
+  private upload validation as selected files.
+- The local roadmap branch includes a readable family tree, life-event research
+  model and PostgreSQL-backed feature coverage.
+- No narrative book generation, transcription, notifications, or AI processing yet.
 - No account-to-account family sharing or granular per-answer permissions yet.
-- No answer version history or export yet.
-- Upload retry is manual after an error; text drafts have automatic local recovery.
+- No answer version history or bundled-media export yet. Printable biography,
+  schema-versioned JSON and GEDCOM are implemented locally.
 
 See `FAMILY_CHRONICLES_COVERAGE.md` for the exact coverage against the long-form specification.

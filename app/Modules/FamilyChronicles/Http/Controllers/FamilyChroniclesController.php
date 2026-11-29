@@ -9,7 +9,10 @@ use App\Modules\FamilyChronicles\Models\BiographyAnswer;
 use App\Modules\FamilyChronicles\Models\BiographyAttachment;
 use App\Modules\FamilyChronicles\Models\BiographyDailyQuestion;
 use App\Modules\FamilyChronicles\Models\FamilyPerson;
+use App\Modules\FamilyChronicles\Models\FamilyRelationship;
 use App\Modules\FamilyChronicles\Models\FamilyRelative;
+use App\Modules\FamilyChronicles\Services\FamilyChroniclesLocalization;
+use App\Modules\FamilyChronicles\Services\FamilyRelationshipService;
 use App\Modules\FamilyChronicles\Services\QuestionBank;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
@@ -24,6 +27,10 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class FamilyChroniclesController extends Controller
 {
+    public function __construct(
+        private readonly FamilyChroniclesLocalization $localization,
+    ) {}
+
     /** @var array<string, string> */
     private const RELATIONSHIP_TYPES = [
         'mother' => 'Мама',
@@ -45,8 +52,10 @@ class FamilyChroniclesController extends Controller
         ]);
     }
 
-    public function state(Request $request, QuestionBank $bank): JsonResponse
-    {
+    public function state(
+        Request $request,
+        QuestionBank $bank,
+    ): JsonResponse {
         $request->validate([
             'person_id' => ['nullable', 'integer'],
         ]);
@@ -68,29 +77,46 @@ class FamilyChroniclesController extends Controller
         }
 
         if ($person === null) {
+            $locale = $request->string('locale')->toString();
+            $locale = in_array($locale, ['ru', 'uk', 'en'], true) ? $locale : 'ru';
+
             return response()->json([
                 'people' => $people,
                 'active_person_id' => null,
                 'questions' => [],
                 'answers' => [],
                 'daily_question_key' => null,
-                'categories' => $bank->categories(),
-                'stages' => $this->stageLabels($bank),
-                'relationship_types' => self::RELATIONSHIP_TYPES,
+                'locale' => $locale,
+                'localization' => $this->localization->coverage($locale),
+                'categories' => $this->localization->categories($locale, $bank->categories()),
+                'stages' => $this->localization->stages($locale, $bank->stages()),
+                'relationship_types' => $this->localization->relationships($locale, self::RELATIONSHIP_TYPES),
+                'linked_relationship_types' => $this->localization->relationships($locale, FamilyRelationshipService::LABELS),
+                'linked_relationships' => [],
                 'progress' => ['answered' => 0, 'total' => 0, 'percent' => 0],
             ]);
         }
 
         $rawBirthDate = $person->getRawOriginal('birth_date');
+        $locale = in_array($person->locale, ['ru', 'uk', 'en'], true) ? $person->locale : 'ru';
         $birthYear = is_string($rawBirthDate) && $rawBirthDate !== ''
             ? (int) substr($rawBirthDate, 0, 4)
             : $person->birth_year;
+        $linkedRelationships = $this->relationshipsForPerson($request, $person);
+        $profileRelatives = $person->relatives->map(static fn (FamilyRelative $relative): array => [
+            'relationship' => $relative->relationship,
+            'name' => $relative->name,
+        ])->values()->all();
+        foreach ($linkedRelationships as $relationship) {
+            $profileRelatives[] = [
+                'relationship' => $relationship['relationship'],
+                'name' => $relationship['related_person']['name'],
+            ];
+        }
+
         $questions = $bank->availableForProfile(
             $birthYear,
-            $person->relatives->map(static fn (FamilyRelative $relative): array => [
-                'relationship' => $relative->relationship,
-                'name' => $relative->name,
-            ])->values()->all(),
+            $profileRelatives,
             $person->relatives_complete,
             $person->name,
         );
@@ -116,9 +142,13 @@ class FamilyChroniclesController extends Controller
                 $answer->question_key => $this->answerPayload($answer),
             ]),
             'daily_question_key' => $daily?->question_key,
-            'categories' => $bank->categories(),
-            'stages' => $this->stageLabels($bank),
-            'relationship_types' => self::RELATIONSHIP_TYPES,
+            'locale' => $locale,
+            'localization' => $this->localization->coverage($locale),
+            'categories' => $this->localization->categories($locale, $bank->categories()),
+            'stages' => $this->localization->stages($locale, $bank->stages()),
+            'relationship_types' => $this->localization->relationships($locale, self::RELATIONSHIP_TYPES),
+            'linked_relationship_types' => $this->localization->relationships($locale, FamilyRelationshipService::LABELS),
+            'linked_relationships' => $linkedRelationships,
             'progress' => [
                 'answered' => $answered,
                 'total' => $total,
@@ -172,6 +202,7 @@ class FamilyChroniclesController extends Controller
             'residence' => ['nullable', 'string', 'max:160'],
             'occupation' => ['nullable', 'string', 'max:160'],
             'profile_notes' => ['nullable', 'string', 'max:5000'],
+            'locale' => ['nullable', Rule::in(['ru', 'uk', 'en'])],
             'relatives_complete' => ['required', 'boolean'],
         ]);
 
@@ -210,6 +241,125 @@ class FamilyChroniclesController extends Controller
         $relative->delete();
 
         return response()->json(['message' => 'Родственник удалён']);
+    }
+
+    public function storeRelationship(
+        Request $request,
+        FamilyPerson $person,
+        FamilyRelationshipService $relationshipService,
+    ): JsonResponse {
+        abort_unless($person->user_id === $request->user()->id, 404);
+
+        $validated = $request->validate([
+            'related_person_id' => ['required', 'integer'],
+            'relationship' => ['required', Rule::in(array_keys(FamilyRelationshipService::LABELS))],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+        $relatedPerson = $this->ownedPerson($request, (int) $validated['related_person_id']);
+        if ($relatedPerson->id === $person->id) {
+            throw ValidationException::withMessages([
+                'related_person_id' => 'Нельзя связать человека с самим собой.',
+            ]);
+        }
+
+        $pairKey = FamilyRelationship::pairKey($person->id, $relatedPerson->id);
+        if (FamilyRelationship::query()->where('user_id', $request->user()->id)->where('pair_key', $pairKey)->exists()) {
+            throw ValidationException::withMessages([
+                'related_person_id' => 'Эти люди уже связаны. Удалите или измените существующую связь.',
+            ]);
+        }
+
+        $relationship = FamilyRelationship::query()->create([
+            'user_id' => $request->user()->id,
+            'family_person_id' => $person->id,
+            'related_person_id' => $relatedPerson->id,
+            'pair_key' => $pairKey,
+            'relationship' => $validated['relationship'],
+            'inverse_relationship' => $relationshipService->inverseFor($validated['relationship'], $person),
+            'notes' => $validated['notes'] ?? null,
+        ]);
+
+        return response()->json([
+            'relationship' => $this->relationshipPayload($relationship->load(['person', 'relatedPerson']), $person->id),
+        ], 201);
+    }
+
+    public function updateRelationship(
+        Request $request,
+        FamilyRelationship $relationship,
+        FamilyRelationshipService $relationshipService,
+    ): JsonResponse {
+        abort_unless($relationship->user_id === $request->user()->id, 404);
+
+        $validated = $request->validate([
+            'perspective_person_id' => ['required', 'integer'],
+            'relationship' => ['required', Rule::in(array_keys(FamilyRelationshipService::LABELS))],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+        $perspectiveId = (int) $validated['perspective_person_id'];
+        abort_unless(in_array($perspectiveId, [$relationship->family_person_id, $relationship->related_person_id], true), 404);
+
+        $relationship->load(['person', 'relatedPerson']);
+        if ($perspectiveId === $relationship->family_person_id) {
+            $direct = $validated['relationship'];
+            $inverse = $relationshipService->inverseFor($direct, $relationship->person);
+        } else {
+            $inverse = $validated['relationship'];
+            $direct = $relationshipService->inverseFor($inverse, $relationship->relatedPerson);
+        }
+
+        $relationship->update([
+            'relationship' => $direct,
+            'inverse_relationship' => $inverse,
+            'notes' => $validated['notes'] ?? null,
+        ]);
+        $relationship->refresh()->load(['person', 'relatedPerson']);
+
+        return response()->json([
+            'relationship' => $this->relationshipPayload($relationship, $perspectiveId),
+        ]);
+    }
+
+    public function destroyRelationship(Request $request, FamilyRelationship $relationship): JsonResponse
+    {
+        abort_unless($relationship->user_id === $request->user()->id, 404);
+        $relationship->delete();
+
+        return response()->json(['message' => 'Связь удалена']);
+    }
+
+    public function graph(Request $request): JsonResponse
+    {
+        /** @var Collection<int, FamilyPerson> $people */
+        $people = FamilyPerson::query()
+            ->where('user_id', $request->user()->id)
+            ->orderBy('name')
+            ->get();
+        /** @var Collection<int, FamilyRelationship> $relationships */
+        $relationships = FamilyRelationship::query()
+            ->with(['person', 'relatedPerson'])
+            ->where('user_id', $request->user()->id)
+            ->orderBy('id')
+            ->get();
+
+        return response()->json([
+            'nodes' => $people->map(static fn (FamilyPerson $person): array => [
+                'id' => $person->id,
+                'name' => $person->name,
+                'birth_year' => $person->birth_year,
+                'gender' => $person->gender,
+            ])->values(),
+            'edges' => $relationships->map(fn (FamilyRelationship $relationship): array => [
+                'id' => $relationship->id,
+                'from' => $relationship->family_person_id,
+                'to' => $relationship->related_person_id,
+                'relationship' => $relationship->relationship,
+                'relationship_label' => FamilyRelationshipService::LABELS[$relationship->relationship],
+                'inverse_relationship' => $relationship->inverse_relationship,
+                'inverse_relationship_label' => FamilyRelationshipService::LABELS[$relationship->inverse_relationship],
+                'notes' => $relationship->notes,
+            ])->values(),
+        ]);
     }
 
     public function storeAnswer(Request $request, QuestionBank $bank): JsonResponse
@@ -251,16 +401,32 @@ class FamilyChroniclesController extends Controller
     {
         $this->assertOwnedAnswer($request, $answer);
         $validated = $request->validate([
+            'upload_token' => ['nullable', 'uuid'],
             'file' => [
                 'required',
                 'file',
                 'max:51200',
-                'mimetypes:image/jpeg,image/png,image/webp,audio/mpeg,audio/wav,audio/ogg,audio/webm,video/mp4,video/webm,video/quicktime,application/pdf',
+                'mimetypes:image/jpeg,image/png,image/webp,audio/mpeg,audio/wav,audio/ogg,audio/webm,audio/mp4,audio/x-m4a,video/mp4,video/webm,video/quicktime,application/pdf',
             ],
             'caption' => ['nullable', 'string', 'max:500'],
         ]);
 
+        if (! empty($validated['upload_token'])) {
+            $existing = BiographyAttachment::query()
+                ->where('user_id', $request->user()->id)
+                ->where('biography_answer_id', $answer->id)
+                ->where('upload_token', $validated['upload_token'])
+                ->first();
+            if ($existing !== null) {
+                return response()->json([
+                    'attachment' => $this->attachmentPayload($existing),
+                    'replayed' => true,
+                ]);
+            }
+        }
+
         $file = $validated['file'];
+        $sha256 = hash_file('sha256', $file->getRealPath());
         $extension = strtolower($file->getClientOriginalExtension() ?: $file->extension() ?: 'bin');
         $path = $file->storeAs(
             "family-chronicles/{$request->user()->id}/{$answer->family_person_id}",
@@ -271,10 +437,12 @@ class FamilyChroniclesController extends Controller
         $attachment = BiographyAttachment::query()->create([
             'user_id' => $request->user()->id,
             'biography_answer_id' => $answer->id,
+            'upload_token' => $validated['upload_token'] ?? null,
             'original_name' => mb_substr($file->getClientOriginalName(), 0, 255),
             'path' => $path,
             'mime_type' => (string) $file->getMimeType(),
             'size' => (int) $file->getSize(),
+            'sha256' => $sha256,
             'caption' => $validated['caption'] ?? null,
         ]);
 
@@ -292,17 +460,82 @@ class FamilyChroniclesController extends Controller
         return response()->json(['message' => 'Файл удалён']);
     }
 
+    public function updateAttachment(Request $request, BiographyAttachment $attachment): JsonResponse
+    {
+        abort_unless($attachment->user_id === $request->user()->id, 404);
+        $validated = $request->validate([
+            'caption' => ['nullable', 'string', 'max:500'],
+        ]);
+        $attachment->update([
+            'caption' => isset($validated['caption']) && trim($validated['caption']) !== ''
+                ? trim($validated['caption'])
+                : null,
+        ]);
+
+        return response()->json([
+            'message' => 'Описание файла сохранено',
+            'attachment' => $this->attachmentPayload($attachment),
+        ]);
+    }
+
     public function downloadAttachment(Request $request, BiographyAttachment $attachment): StreamedResponse
     {
         abort_unless($attachment->user_id === $request->user()->id, 404);
         /** @var FilesystemAdapter $disk */
         $disk = Storage::disk('local');
         abort_unless($disk->exists($attachment->path), 404);
+        if ($attachment->sha256 !== null) {
+            $actualChecksum = hash_file('sha256', $disk->path($attachment->path));
+            abort_if(! hash_equals($attachment->sha256, $actualChecksum), 409, 'Контрольная сумма файла не совпадает.');
+        }
 
         return $disk->download($attachment->path, $attachment->original_name, [
             'Content-Type' => $attachment->mime_type,
             'X-Content-Type-Options' => 'nosniff',
         ]);
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function relationshipsForPerson(Request $request, FamilyPerson $person): array
+    {
+        /** @var Collection<int, FamilyRelationship> $relationships */
+        $relationships = FamilyRelationship::query()
+            ->with(['person', 'relatedPerson'])
+            ->where('user_id', $request->user()->id)
+            ->where(static function ($query) use ($person): void {
+                $query->where('family_person_id', $person->id)
+                    ->orWhere('related_person_id', $person->id);
+            })
+            ->orderBy('id')
+            ->get();
+
+        return $relationships
+            ->map(fn (FamilyRelationship $relationship): array => $this->relationshipPayload($relationship, $person->id))
+            ->values()
+            ->all();
+    }
+
+    /** @return array<string, mixed> */
+    private function relationshipPayload(FamilyRelationship $relationship, int $perspectivePersonId): array
+    {
+        $isDirect = $relationship->family_person_id === $perspectivePersonId;
+        $relatedPerson = $isDirect ? $relationship->relatedPerson : $relationship->person;
+        $effectiveRelationship = $isDirect ? $relationship->relationship : $relationship->inverse_relationship;
+
+        return [
+            'id' => $relationship->id,
+            'person_id' => $perspectivePersonId,
+            'related_person_id' => $relatedPerson->id,
+            'relationship' => $effectiveRelationship,
+            'relationship_label' => FamilyRelationshipService::LABELS[$effectiveRelationship],
+            'notes' => $relationship->notes,
+            'related_person' => [
+                'id' => $relatedPerson->id,
+                'name' => $relatedPerson->name,
+                'birth_year' => $relatedPerson->birth_year,
+                'gender' => $relatedPerson->gender,
+            ],
+        ];
     }
 
     private function ownedPerson(Request $request, int $personId): FamilyPerson
@@ -359,12 +592,6 @@ class FamilyChroniclesController extends Controller
         ]);
     }
 
-    /** @return array<string, string> */
-    private function stageLabels(QuestionBank $bank): array
-    {
-        return array_map(static fn (array $stage): string => $stage['label'], $bank->stages());
-    }
-
     /** @return array<string, mixed> */
     private function answerPayload(BiographyAnswer $answer): array
     {
@@ -386,6 +613,7 @@ class FamilyChroniclesController extends Controller
             'name' => $attachment->original_name,
             'mime_type' => $attachment->mime_type,
             'size' => $attachment->size,
+            'sha256' => $attachment->sha256,
             'caption' => $attachment->caption,
             'download_url' => route('family-chronicles.attachments.download', $attachment, false),
         ];

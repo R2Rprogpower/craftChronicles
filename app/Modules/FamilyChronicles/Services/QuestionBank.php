@@ -10,6 +10,10 @@ use App\Modules\FamilyChronicles\Services\QuestionSets\TurningPointQuestions;
 
 final class QuestionBank
 {
+    public function __construct(
+        private readonly QuestionFollowUpService $followUps = new QuestionFollowUpService,
+    ) {}
+
     /** @var array<string, string> */
     private const CATEGORIES = [
         'roots' => 'Происхождение и родословная',
@@ -243,6 +247,44 @@ final class QuestionBank
         ['culture', 'culture', 'Какие книги, музыка, фильмы или передачи сопровождали вас %s?'],
         ['technology', 'technology', 'Какими устройствами и средствами связи вы пользовались %s?'],
         ['dreams', 'values', 'О чём вы больше всего мечтали %s?'],
+        ['weather-season', 'daily-life', 'Как времена года и погода влияли на вашу повседневность %s?'],
+        ['clothing', 'daily-life', 'Какую одежду вы носили %s и что она говорила о вас окружающим?'],
+        ['transport', 'places', 'Как вы обычно добирались в нужные места %s и сколько времени занимала дорога?'],
+        ['neighbourhood', 'places', 'Какими были ваш район, соседи и ближайшие улицы %s?'],
+        ['food-preparation', 'food', 'Как добывали и готовили повседневную еду %s?'],
+        ['celebrations', 'family', 'Какие праздники и памятные даты были особенно важны %s?'],
+        ['chores', 'daily-life', 'Какие домашние обязанности лежали на вас %s и как вы к ним относились?'],
+        ['health', 'daily-life', 'Как вы заботились о здоровье и к кому обращались за помощью %s?'],
+        ['sleep', 'daily-life', 'Где, когда и насколько спокойно вы спали %s?'],
+        ['body', 'values', 'Как вы воспринимали своё тело, силу и внешность %s?'],
+        ['play-leisure', 'culture', 'Как вы отдыхали, играли и развлекались %s?'],
+        ['friendships', 'relationships', 'Как начинались и поддерживались ваши дружеские отношения %s?'],
+        ['family-roles', 'family', 'Как были распределены роли и власть в семье %s?'],
+        ['conflict', 'relationships', 'Из-за чего возникали конфликты %s и как обычно наступало примирение?'],
+        ['care', 'relationships', 'О ком вы заботились и кто заботился о вас %s?'],
+        ['loneliness', 'relationships', 'Когда вы чувствовали одиночество %s и что помогало его пережить?'],
+        ['belonging', 'relationships', 'К какой группе или сообществу вы чувствовали принадлежность %s?'],
+        ['mentors', 'education', 'Кто был для вас наставником %s и какой урок оказался главным?'],
+        ['authority', 'society', 'Кого вы считали авторитетом %s и почему доверяли этому человеку?'],
+        ['learning-failure', 'education', 'Какую ошибку в учёбе или новом деле вы особенно хорошо помните %s?'],
+        ['craft', 'work', 'Какое практическое умение вы осваивали %s и кто показывал первые шаги?'],
+        ['first-times', 'turning-points', 'Какое важное «впервые» произошло %s и что изменилось после него?'],
+        ['fear', 'values', 'Чего вы больше всего боялись %s и кому могли об этом рассказать?'],
+        ['courage', 'turning-points', 'Когда вам пришлось проявить смелость %s, хотя вы не чувствовали себя смелым человеком?'],
+        ['grief', 'turning-points', 'Как вы переживали утраты и расставания %s?'],
+        ['joy', 'values', 'Что приносило вам чистую, ничем не омрачённую радость %s?'],
+        ['secrets', 'family', 'Какие темы или события было принято скрывать %s и от кого?'],
+        ['rules', 'society', 'Какие писаные и неписаные правила определяли вашу жизнь %s?'],
+        ['faith', 'values', 'Какую роль играли вера, сомнение или философские убеждения %s?'],
+        ['fairness', 'values', 'Что казалось вам справедливым или несправедливым %s?'],
+        ['history-around', 'society', 'Какие общественные события происходили вокруг вас %s и как семья их обсуждала?'],
+        ['language', 'culture', 'На каких языках и каким особым семейным языком вы говорили %s?'],
+        ['humour', 'culture', 'Над чем вы смеялись %s и какие шутки сегодня пришлось бы объяснять?'],
+        ['media', 'culture', 'Откуда вы получали новости, знания и развлечения %s?'],
+        ['possessions', 'daily-life', 'Какими личными вещами вы особенно дорожили %s и откуда они появились?'],
+        ['nature', 'places', 'Какое место в природе было для вас важным %s и что вы там делали?'],
+        ['future', 'legacy', 'Каким вы представляли своё будущее %s и что из ожиданий сбылось?'],
+        ['identity', 'values', 'Кем вы считали себя %s и какие слова использовали, чтобы описать себя?'],
     ];
 
     /** @return array<string, string> */
@@ -257,7 +299,7 @@ final class QuestionBank
         return self::STAGES;
     }
 
-    /** @return list<array{key:string, category:string, category_label:string, stage:string, stage_label:string, text:string}> */
+    /** @return list<array{key:string, category:string, category_label:string, stage:string, stage_label:string, text:string, requires:list<string>, follow_ups:list<array{key:string,text:string}>}> */
     public function all(): array
     {
         return $this->availableForProfile(null, [], false, null);
@@ -265,7 +307,7 @@ final class QuestionBank
 
     /**
      * @param  list<array{relationship:string,name?:string|null}>  $relatives
-     * @return list<array{key:string, category:string, category_label:string, stage:string, stage_label:string, text:string, requires:list<string>}>
+     * @return list<array{key:string, category:string, category_label:string, stage:string, stage_label:string, text:string, requires:list<string>, follow_ups:list<array{key:string,text:string}>}>
      */
     public function availableForProfile(
         ?int $birthYear,
@@ -296,7 +338,7 @@ final class QuestionBank
         );
     }
 
-    /** @return list<array{key:string, category:string, category_label:string, stage:string, stage_label:string, text:string, requires:list<string>}> */
+    /** @return list<array{key:string, category:string, category_label:string, stage:string, stage_label:string, text:string, requires:list<string>, follow_ups:list<array{key:string,text:string}>}> */
     private function templates(): array
     {
         $questions = array_map(fn (array $question): array => $this->question(
@@ -332,13 +374,13 @@ final class QuestionBank
         return $questions;
     }
 
-    /** @return list<array{key:string, category:string, category_label:string, stage:string, stage_label:string, text:string}> */
+    /** @return list<array{key:string, category:string, category_label:string, stage:string, stage_label:string, text:string, requires:list<string>, follow_ups:list<array{key:string,text:string}>}> */
     public function availableFor(?int $birthYear): array
     {
         return $this->availableForProfile($birthYear, [], false, null);
     }
 
-    /** @return array{key:string, category:string, category_label:string, stage:string, stage_label:string, text:string}|null */
+    /** @return array{key:string, category:string, category_label:string, stage:string, stage_label:string, text:string, requires:list<string>, follow_ups:list<array{key:string,text:string}>}|null */
     public function find(string $key): ?array
     {
         foreach ($this->templates() as $question) {
@@ -352,7 +394,7 @@ final class QuestionBank
 
     /**
      * @param  list<string>  $requires
-     * @return array{key:string, category:string, category_label:string, stage:string, stage_label:string, text:string, requires:list<string>}
+     * @return array{key:string, category:string, category_label:string, stage:string, stage_label:string, text:string, requires:list<string>, follow_ups:list<array{key:string,text:string}>}
      */
     private function question(string $key, string $category, string $stage, string $text, array $requires = []): array
     {
@@ -364,6 +406,7 @@ final class QuestionBank
             'stage_label' => self::STAGES[$stage]['label'],
             'text' => $text,
             'requires' => $requires,
+            'follow_ups' => [],
         ];
     }
 
@@ -391,9 +434,9 @@ final class QuestionBank
     }
 
     /**
-     * @param  array{key:string, category:string, category_label:string, stage:string, stage_label:string, text:string, requires:list<string>}  $question
+     * @param  array{key:string, category:string, category_label:string, stage:string, stage_label:string, text:string, requires:list<string>, follow_ups:list<array{key:string,text:string}>}  $question
      * @param  list<array{relationship:string,name?:string|null}>  $relatives
-     * @return array{key:string, category:string, category_label:string, stage:string, stage_label:string, text:string, requires:list<string>}
+     * @return array{key:string, category:string, category_label:string, stage:string, stage_label:string, text:string, requires:list<string>, follow_ups:list<array{key:string,text:string}>}
      */
     private function renderQuestion(array $question, array $relatives, ?string $personName): array
     {
@@ -409,6 +452,7 @@ final class QuestionBank
             '{{grandmother}}' => $this->relativeDescription($relatives, ['grandmother'], 'бабушка'),
             '{{grandfather}}' => $this->relativeDescription($relatives, ['grandfather'], 'дедушка'),
         ]);
+        $question['follow_ups'] = $this->followUps->forQuestion($question['key'], $question['category']);
 
         return $question;
     }
