@@ -201,3 +201,6 @@ remaining human NVDA/VoiceOver speech-output checklist are documented in
   backup/restore drill remains operational follow-up.
 
 See `FAMILY_CHRONICLES_COVERAGE.md` for the exact coverage against the long-form specification.
+
+For external friend testing, use
+[`docs/family-chronicles/friends-testing.md`](family-chronicles/friends-testing.md).
