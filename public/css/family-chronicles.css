@@ -204,3 +204,15 @@ textarea { min-height: 250px; resize: vertical; font: 19px/1.55 Georgia, serif; 
 .fc-map-grid { stroke: #d7d0c3; stroke-width: 1; }
 .fc-map-point { fill: #9b3f2b; stroke: #fff; stroke-width: 2; }
 .fc-event-map-list { margin: .8rem 0 0; padding-left: 1.3rem; }
+.fc-demo-notice {
+    border: 2px solid #b7791f;
+    background: #fff8dc;
+}
+
+.fc-demo-notice h2 {
+    margin-top: 0;
+}
+
+.fc-demo-notice code {
+    overflow-wrap: anywhere;
+}

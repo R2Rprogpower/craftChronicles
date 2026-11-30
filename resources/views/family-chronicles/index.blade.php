@@ -45,6 +45,15 @@
       data-upload-complete-template="{{ route('family-chronicles.uploads.complete', ['upload' => '__UPLOAD__'], false) }}"
       data-attachment-update-template="{{ route('family-chronicles.attachments.update', ['attachment' => '__ID__'], false) }}"
       data-attachment-delete-template="{{ route('family-chronicles.attachments.destroy', ['attachment' => '__ID__'], false) }}">
+    @if (str_ends_with(auth()->user()->email, '@demo.craftchronicles.invalid'))
+        <aside class="fc-card fc-demo-notice" role="note" aria-labelledby="demoAccountTitle">
+            <h2 id="demoAccountTitle">Временный тестовый аккаунт</h2>
+            <p><strong>Не вводите ничего личного.</strong> Используйте только вымышленные имена, истории и безопасные тестовые файлы.</p>
+            <p>Ваш тестовый email для приглашений: <code>{{ auth()->user()->email }}</code></p>
+            <p>Аккаунт удалится через 7 дней. После выхода войти в него снова не получится.</p>
+        </aside>
+    @endif
+
     <header class="fc-header">
         <div>
             <p class="fc-eyebrow">Craft Chronicles</p>

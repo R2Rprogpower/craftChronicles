@@ -21,6 +21,17 @@ async function registerAndCreatePerson(page) {
     await expect(page.locator('#questionText')).not.toHaveText('Выберите человека, чтобы начать.');
 }
 
+test('creates a temporary test account with one clear action', async ({ page }) => {
+    await page.goto('/login');
+    await expect(page.getByText('Только вымышленные данные')).toBeVisible();
+    await page.getByRole('button', { name: 'Начать тестирование' }).click();
+
+    await expect(page).toHaveURL(/\/family-chronicles$/);
+    await expect(page.getByRole('heading', { name: 'Временный тестовый аккаунт' })).toBeVisible();
+    await expect(page.getByText(/@demo\.craftchronicles\.invalid/)).toBeVisible();
+    await expect(page.getByText('Не вводите ничего личного.')).toBeVisible();
+});
+
 test('creates a private biography, uploads evidence and downloads portable exports', async ({ page }) => {
     await registerAndCreatePerson(page);
 

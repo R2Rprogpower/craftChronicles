@@ -9,6 +9,7 @@ services:
     environment:
       APP_ENV: production
       PHP_MEMORY_LIMIT: 512M
+      FAMILY_CHRONICLES_DEMO_ACCOUNTS_ENABLED: "${FAMILY_CHRONICLES_DEMO_ACCOUNTS_ENABLED:-true}"
     depends_on:
       - db
       - redis

@@ -18,6 +18,14 @@
                         </div>
 
                         <div class="card-body p-4">
+                            @if (config('family-chronicles.demo_accounts_enabled'))
+                                <div class="alert alert-info" role="note">
+                                    Для разового теста регистрация не нужна.
+                                    <a href="{{ route('login', [], false) }}">Вернитесь на страницу входа</a>
+                                    и нажмите «Начать тестирование».
+                                </div>
+                            @endif
+
                             @if ($errors->any())
                                 <div class="alert alert-danger" role="alert">
                                     <ul class="mb-0">

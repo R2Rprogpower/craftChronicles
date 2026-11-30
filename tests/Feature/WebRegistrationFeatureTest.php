@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class WebRegistrationFeatureTest extends TestCase
@@ -17,6 +18,61 @@ class WebRegistrationFeatureTest extends TestCase
         $this->get('/register')
             ->assertOk()
             ->assertSee('Create account and continue');
+    }
+
+    public function test_guest_can_start_isolated_demo_account_without_credentials(): void
+    {
+        config()->set('family-chronicles.demo_accounts_enabled', true);
+
+        $response = $this->post('/demo-account');
+
+        $user = User::query()->where('email', 'like', '%@demo.craftchronicles.invalid')->firstOrFail();
+
+        $response->assertRedirect('/family-chronicles');
+        $this->assertAuthenticatedAs($user);
+        $this->assertStringStartsWith('Тестировщик ', $user->name);
+        $this->assertDatabaseHas('family_workspaces', ['owner_user_id' => $user->id]);
+        $this->assertDatabaseHas('family_workspace_members', [
+            'user_id' => $user->id,
+            'role' => 'owner',
+        ]);
+    }
+
+    public function test_starting_demo_account_removes_expired_demo_account_and_files(): void
+    {
+        config()->set('family-chronicles.demo_accounts_enabled', true);
+        Storage::fake('local');
+
+        $expired = User::factory()->create([
+            'email' => 'expired@demo.craftchronicles.invalid',
+            'created_at' => now()->subDays(8),
+        ]);
+        Storage::disk('local')->put("family-chronicles/{$expired->id}/profile/file.txt", 'demo');
+        Storage::disk('local')->put("family-chronicles/uploads/{$expired->id}/chunk.part", 'demo');
+
+        $this->post('/demo-account')->assertRedirect('/family-chronicles');
+
+        $this->assertDatabaseMissing('users', ['id' => $expired->id]);
+        Storage::disk('local')->assertMissing("family-chronicles/{$expired->id}/profile/file.txt");
+        Storage::disk('local')->assertMissing("family-chronicles/uploads/{$expired->id}/chunk.part");
+    }
+
+    public function test_login_page_explains_one_click_demo_access_when_enabled(): void
+    {
+        config()->set('family-chronicles.demo_accounts_enabled', true);
+
+        $this->get('/login')
+            ->assertOk()
+            ->assertSee('Начать тестирование')
+            ->assertSee('Только вымышленные данные');
+    }
+
+    public function test_demo_account_endpoint_is_hidden_when_disabled(): void
+    {
+        config()->set('family-chronicles.demo_accounts_enabled', false);
+
+        $this->post('/demo-account')->assertNotFound();
+        $this->assertGuest();
     }
 
     public function test_guest_can_register_and_is_redirected_to_family_chronicles(): void

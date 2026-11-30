@@ -1,4 +1,8 @@
 services:
+  app:
+    environment:
+      FAMILY_CHRONICLES_DEMO_ACCOUNTS_ENABLED: "true"
+
   db:
     ports: !reset []
   redis:

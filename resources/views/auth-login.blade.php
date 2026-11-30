@@ -1,136 +1,82 @@
 @extends('layouts.master-without-nav')
 
-@section('title')
-    @lang('translation.Login')
-@endsection
+@section('title', 'Вход — Family Chronicles')
 
 @section('body')
-
     <body>
-    @endsection
+@endsection
 
-    @section('content')
-        <div class="account-pages my-5 pt-sm-5">
-            <div class="container">
-                <div class="row justify-content-center">
-                    <div class="col-md-8 col-lg-6 col-xl-5">
-                        <div class="card overflow-hidden">
-                            <div class="bg-primary-subtle">
-                                <div class="row">
-                                    <div class="col-7">
-                                        <div class="text-primary p-4">
-                                            <h5 class="text-primary">Welcome Back !</h5>
-                                            <p>Sign in to continue to Skote.</p>
-                                        </div>
-                                    </div>
-                                    <div class="col-5 align-self-end">
-                                        <img src="{{ URL::asset('build/images/profile-img.png') }}" alt=""
-                                            class="img-fluid">
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="card-body pt-0">
-                                <div class="auth-logo">
-                                    <a href="index" class="auth-logo-light">
-                                        <div class="avatar-md profile-user-wid mb-4">
-                                            <span class="avatar-title rounded-circle bg-light">
-                                                <img src="{{ URL::asset('build/images/logo-light.svg') }}" alt=""
-                                                    class="rounded-circle" height="34">
-                                            </span>
-                                        </div>
-                                    </a>
+@section('content')
+    <div class="account-pages my-5 pt-sm-5">
+        <div class="container">
+            <div class="row justify-content-center">
+                <div class="col-md-8 col-lg-6 col-xl-5">
+                    <div class="card overflow-hidden">
+                        <div class="bg-primary-subtle p-4">
+                            <h1 class="h4 text-primary mb-2">Family Chronicles</h1>
+                            <p class="mb-0">Семейная летопись — тестовая версия</p>
+                        </div>
 
-                                    <a href="index" class="auth-logo-dark">
-                                        <div class="avatar-md profile-user-wid mb-4">
-                                            <span class="avatar-title rounded-circle bg-light">
-                                                <img src="{{ URL::asset('build/images/logo.svg') }}" alt=""
-                                                    class="rounded-circle" height="34">
-                                            </span>
-                                        </div>
-                                    </a>
+                        <div class="card-body p-4">
+                            @if ($errors->any())
+                                <div class="alert alert-danger" role="alert">
+                                    <ul class="mb-0">
+                                        @foreach ($errors->all() as $error)
+                                            <li>{{ $error }}</li>
+                                        @endforeach
+                                    </ul>
                                 </div>
-                                <div class="p-2">
-                                    <form class="form-horizontal" method="POST" action="{{ route('login.submit', [], false) }}">
+                            @endif
+
+                            @if (config('family-chronicles.demo_accounts_enabled'))
+                                <section aria-labelledby="demoAccessTitle">
+                                    <h2 class="h5" id="demoAccessTitle">Хотите просто протестировать?</h2>
+                                    <p>Нажмите одну кнопку. Мы создадим отдельный временный аккаунт и сразу откроем приложение.</p>
+                                    <div class="alert alert-warning" role="note">
+                                        <strong>Только вымышленные данные.</strong> Не вводите настоящие имена,
+                                        истории, адреса, медицинские сведения и не загружайте личные файлы.
+                                    </div>
+                                    <form method="POST" action="{{ route('demo.start', [], false) }}">
                                         @csrf
-
-                                        <div class="mb-3">
-                                            <label for="email" class="form-label">Email</label>
-                                            <input type="email" class="form-control" id="email" name="email"
-                                                value="{{ old('email') }}" placeholder="Enter email" required>
-                                        </div>
-
-                                        <div class="mb-3">
-                                            <label for="password" class="form-label">Password</label>
-                                            <div class="input-group auth-pass-inputgroup">
-                                                <input id="password" name="password" type="password" class="form-control" placeholder="Enter password"
-                                                    aria-label="Password" aria-describedby="password-addon" required>
-                                                <button class="btn btn-light " type="button" id="password-addon"><i
-                                                        class="mdi mdi-eye-outline"></i></button>
-                                            </div>
-                                        </div>
-
-                                        <div class="mb-3">
-                                            <label for="mfa_token" class="form-label">MFA Token (optional)</label>
-                                            <input type="text" class="form-control" id="mfa_token" name="mfa_token"
-                                                placeholder="Enter 2FA token">
-                                        </div>
-
-                                        <div class="mt-3 d-grid">
-                                            <button class="btn btn-primary waves-effect waves-light" type="submit">Log
-                                                In</button>
-                                        </div>
-
-                                        <div class="mt-4 text-center">
-                                            <h5 class="font-size-14 mb-3">Sign in with</h5>
-
-                                            <ul class="list-inline">
-                                                <li class="list-inline-item">
-                                                    <a href="javascript::void()"
-                                                        class="social-list-item bg-primary text-white border-primary">
-                                                        <i class="mdi mdi-facebook"></i>
-                                                    </a>
-                                                </li>
-                                                <li class="list-inline-item">
-                                                    <a href="javascript::void()"
-                                                        class="social-list-item bg-info text-white border-info">
-                                                        <i class="mdi mdi-twitter"></i>
-                                                    </a>
-                                                </li>
-                                                <li class="list-inline-item">
-                                                    <a href="javascript::void()"
-                                                        class="social-list-item bg-danger text-white border-danger">
-                                                        <i class="mdi mdi-google"></i>
-                                                    </a>
-                                                </li>
-                                            </ul>
-                                        </div>
-
-                                        <div class="mt-4 text-center">
-                                            <a href="auth-recoverpw" class="text-muted"><i
-                                                    class="mdi mdi-lock me-1"></i> Forgot your password?</a>
+                                        <div class="d-grid">
+                                            <button class="btn btn-success btn-lg" type="submit">Начать тестирование</button>
                                         </div>
                                     </form>
-                                </div>
+                                    <p class="form-text mt-2 mb-4">Аккаунт действует 7 дней. После выхода восстановить доступ к нему нельзя.</p>
+                                </section>
+                                <hr>
+                            @endif
 
-                            </div>
+                            <section aria-labelledby="regularLoginTitle">
+                                <h2 class="h5" id="regularLoginTitle">Уже есть постоянный аккаунт?</h2>
+                                <form method="POST" action="{{ route('login.submit', [], false) }}">
+                                    @csrf
+
+                                    <div class="mb-3">
+                                        <label for="email" class="form-label">Email</label>
+                                        <input id="email" name="email" type="email" class="form-control"
+                                            value="{{ old('email') }}" autocomplete="email" required>
+                                    </div>
+
+                                    <div class="mb-3">
+                                        <label for="password" class="form-label">Пароль</label>
+                                        <input id="password" name="password" type="password" class="form-control"
+                                            autocomplete="current-password" required>
+                                    </div>
+
+                                    <div class="d-grid">
+                                        <button class="btn btn-primary" type="submit">Войти</button>
+                                    </div>
+                                </form>
+                            </section>
                         </div>
-                        <div class="mt-5 text-center">
-
-                            <div>
-                                <p>Don't have an account ? <a href="{{ route('register', [], false) }}" class="fw-medium text-primary">
-                                        Signup now </a> </p>
-                                <p>© <script>
-                                        document.write(new Date().getFullYear())
-
-                                    </script> Skote. Crafted with <i class="mdi mdi-heart text-danger"></i> by Themesbrand
-                                </p>
-                            </div>
-                        </div>
-
                     </div>
+
+                    <p class="text-center">Нужен постоянный аккаунт?
+                        <a href="{{ route('register', [], false) }}">Зарегистрироваться</a>
+                    </p>
                 </div>
             </div>
         </div>
-        <!-- end account-pages -->
-
-    @endsection
+    </div>
+@endsection
