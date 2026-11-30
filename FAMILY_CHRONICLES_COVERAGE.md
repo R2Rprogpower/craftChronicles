@@ -1,37 +1,39 @@
 # Family Chronicles coverage matrix
 
-This file records the honest scope of the lightweight MVP derived from the long-form Living Biography / Family Chronicles specification.
+This file records the verified scope of the deployed Family Chronicles MVP.
+The detailed delivery queue and verification snapshot live in
+[`docs/family-chronicles/product-roadmap.md`](docs/family-chronicles/product-roadmap.md).
 
-| Area | Status | Notes |
+| Area | Status | Evidence / boundary |
 | --- | --- | --- |
-| Existing Craft Chronicles integration | Complete | Isolated module and `/family-chronicles` URL. |
-| Existing authentication | Complete | All module routes require `auth`. |
-| Multiple independent users | Complete | Owner-scoped people, answers, daily questions, and files. |
-| Multiple people per user | Complete | Add and switch people. |
-| Question bank | MVP complete | 183 stable Russian questions, 15 categories, 11 life stages. |
-| Question of the day | Complete | Stable by user/person/date and prefers unanswered questions. |
-| Story mode | MVP complete | Chronological filtering and next navigation. |
-| Random mode | Complete | Uses unanswered candidates first. |
-| Category and age filters | Complete | Combined filters supported. |
-| Future-stage suppression | Complete | Uses optional birth year. |
-| Text answers | Complete | Long text, edit, autosave, local recovery. |
-| Answer states and progress | Complete | Draft/answered/deferred/skipped and progress count. |
-| Existing file upload | Complete | Private photos/audio/video/PDF; direct uploads up to 50 MB. |
-| Browser audio/video recording | Complete | Explicit start/stop, visible state and private upload. |
-| Resumable/chunked upload | Complete | Files above 50 MB use 4 MB chunks up to 250 MB, IndexedDB recovery, visible progress, 24-hour sessions and verified idempotent completion; PostgreSQL feature coverage passes. |
-| Accessibility | MVP complete | Large type, keyboard-native controls, labels, responsive layout. Formal WCAG audit deferred. |
-| Localization | Foundation only | Locale stored; Russian UI/data only. |
-| Family graph and relationships | Deferred | Requires a separate data-model phase. |
-| Conflicting testimonies and sources | Deferred | Current answers are one record per person/question. |
-| Medical history | Deferred | Requires dedicated consent and privacy design. |
-| GEDCOM/import/export | Deferred | No export in MVP. |
-| Biography/book generation | Deferred | No narrative compilation in MVP. |
-| Notifications | Deferred | Daily question is shown on visit only. |
-| AI/transcription | Intentionally omitted | Avoids external disclosure, cost, and extra infrastructure. |
-| Fine-grained sharing | Deferred | Private owner-only model is safer for first release. |
-| Automated tests | Complete for MVP | Authentication, isolation, persistence, daily question, files, question rules. |
-| Deployment documentation | Complete | See `docs/12-family-chronicles-deploy.md`. |
+| Craft Chronicles integration | Complete | Isolated authenticated module at `/family-chronicles`; no separate runtime service. |
+| Authentication and owner isolation | Complete | Every route requires authentication; private owner lookups fail closed. |
+| Family workspaces and sharing | Complete | Owner/Admin/Contributor/Researcher/Viewer roles, explicit per-profile sharing and expiring one-time invitations. |
+| Person registry | Complete | Structured and alternative names, life dates/places, languages, citizenship and optional volunteered details. |
+| Genealogy graph | Complete | Canonical bidirectional relationships, inverse types, duplicate/self/cross-owner rejection and accessible graph output. |
+| Events, testimony and evidence | Complete | Participants, date precision, places/coordinates, provenance, confidence, conflicting claims and private source files. |
+| Question bank | MVP complete | 1,002 stable Russian questions and follow-ups across 15 categories and 11 life stages. |
+| Question modes | Complete | Daily, story, random, explorer and interview modes with age/category/period/relative filtering. |
+| Answers and recovery | Complete | Long text, autosave, browser draft recovery and answered/draft/deferred/skipped states. |
+| Private media | Complete | Photos, audio, video and PDF; explicit browser recording; authenticated download and deletion. |
+| Resumable upload | Complete | 4 MB chunks for files above 50 MB, 250 MB/64-part limits, IndexedDB recovery, progress, 24-hour sessions and verified idempotent completion. |
+| Manual transcripts | Complete | Transcript text, language and none/draft/reviewed state remain separate from immutable original media. |
+| Medical history | Complete | Dedicated sensitive records with stricter workspace roles and privacy tests. |
+| Family Discovery | Complete | Incomplete/unlinked profiles, repeated places, disputed claims and privacy-filtered medical patterns without diagnostic claims. |
+| Geographic overview | Complete | Local schematic SVG and accessible place list; no external geocoding or map-tile disclosure. |
+| Biography and portable exports | Complete | Printable biography, schema-versioned JSON, GEDCOM 5.5.1 and integrity-checked offline ZIP with original media. |
+| Accessibility | MVP complete | Large type, skip link, keyboard flow, landmarks, labels, live status and desktop/mobile axe coverage. A final human speech-output pass with NVDA/VoiceOver remains operational QA. |
+| Localization | Foundation complete | RU/UK/EN metadata and profile locale; all 1,002 question texts currently use an explicit Russian fallback. Editorial UK/EN translations are post-MVP. |
+| Automated verification | Complete for MVP | 130 tests / 2,659 assertions, 29 Family/workspace scenarios, PostgreSQL migrations, PHPStan, Pint, build, audits and four Playwright + axe scenarios passed for release `fa7b7f0c`. |
+| CI/CD and production | Complete for MVP | GitHub Actions and blue-green deploy succeeded; production health and guest redirect were verified. |
 
-## Next recommended slice
+## Post-MVP / operational follow-up
 
-After manual MVP testing, the highest-value follow-up is answer history plus ZIP/JSON export. This improves preservation and portability before adding AI or complex family collaboration.
+1. Complete editorial Ukrainian and English translations of all question texts
+   and follow-ups.
+2. Decide whether consent-based automatic transcription has an acceptable
+   private processing boundary. Manual reviewed transcripts already exist.
+3. Perform a human NVDA/VoiceOver speech-output pass on real hardware and a
+   documented backup/restore drill.
+4. Optional product work: answer history, notifications, GEDCOM import,
+   narrative book generation and finer per-answer permissions.

@@ -202,8 +202,7 @@
             const button = document.createElement('button');
             button.type = 'button';
             button.className = `fc-person${person.id === state.personId ? ' is-active' : ''}`;
-            button.setAttribute('role', 'tab');
-            button.setAttribute('aria-selected', String(person.id === state.personId));
+            button.setAttribute('aria-pressed', String(person.id === state.personId));
             button.textContent = person.relationship ? `${person.name} · ${person.relationship}` : person.name;
             button.addEventListener('click', () => load(person.id).catch(showError));
             els.personList.append(button);

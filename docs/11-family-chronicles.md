@@ -12,6 +12,9 @@ Unauthenticated users are redirected to the existing `/login` page.
 
 - Multiple independent application users through the existing authentication system.
 - Multiple people within each user's private family workspace.
+- Family workspaces with explicit per-profile sharing, Owner, Admin,
+  Contributor, Researcher and Viewer roles, and email-bound one-time
+  invitations that expire after seven days.
 - Canonical links between owned profiles with automatically computed inverse
   relationships, duplicate/self-link protection, and a private family graph.
 - Family life events with participants, date precision, place, confidence and
@@ -20,6 +23,12 @@ Unauthenticated users are redirected to the existing `/login` page.
   confidence and verification status. Conflicting versions remain separate.
 - Existing private uploads can be attached to and detached from life events as
   source evidence without exposing storage paths.
+- Separate sensitive medical history with stricter role boundaries than the
+  general shared timeline.
+- Privacy-filtered Family Discovery signals for incomplete profiles, unlinked
+  people, repeated places, disputed claims and permitted medical patterns.
+- Optional event coordinates rendered as a local schematic map and accessible
+  place list without external geocoding or third-party map tiles.
 - Extended profile per person: exact birth date, gender, birth place,
   residence, occupation, freeform notes, and named relatives.
 - More than 1,000 stable questions across 15 thematic categories, combining
@@ -59,6 +68,8 @@ Unauthenticated users are redirected to the existing `/login` page.
 - Explicit browser microphone recording with a visible timer and stop control;
   the browser releases the microphone before private upload.
 - Per-person archive view across all answer attachments.
+- Editable human-reviewed transcripts with language and review status stored
+  separately from the immutable original media.
 - Direct uploads and browser recordings use the validated 50 MB private upload
   path. Larger selected files use the resumable path up to 250 MB.
 - Private file download through an authenticated ownership check; uploads are not exposed through a public storage URL.
@@ -70,6 +81,9 @@ Unauthenticated users are redirected to the existing `/login` page.
 - Responsive large-type interface intended for older users.
 - GEDCOM 5.5.1 UTF-8 and schema-versioned JSON downloads protected by the same
   ownership checks as the biography.
+- A self-contained portable ZIP with offline HTML, JSON, GEDCOM, referenced
+  original media and a SHA-256 manifest. Missing or corrupt originals fail the
+  whole export instead of producing a misleading partial archive.
 - RU/UK/EN profile locale for stable categories, periods and relationship
   labels. Question text currently falls back explicitly to Russian until
   editorial translations are approved.
@@ -78,6 +92,9 @@ Unauthenticated users are redirected to the existing `/login` page.
 
 | Table | Purpose |
 | --- | --- |
+| `family_workspaces` | A private collaboration boundary with one immutable owner membership. |
+| `family_workspace_members` | Workspace roles and member state. |
+| `family_workspace_invitations` | Hashed, email-bound, expiring one-time invitations. |
 | `family_people` | People whose biographies are being collected; owned by one application user. |
 | `family_relatives` | Named relatives used for question personalization and explicit filtering. |
 | `family_relationships` | Canonical links between two owned person profiles, including the inverse relationship. |
@@ -85,9 +102,11 @@ Unauthenticated users are redirected to the existing `/login` page.
 | `family_life_event_people` | Participants and their roles in an event. |
 | `family_claims` | Independent testimony and potentially conflicting versions of a fact. |
 | `family_life_event_attachments` | Private evidence files linked to events. |
+| `family_medical_records` | Sensitive sourced medical history with separate authorization rules. |
 | `biography_answers` | One current answer/state for a person and stable question key. |
-| `biography_attachments` | Private files linked to an answer. |
+| `biography_attachments` | Private files, captions and optional reviewed transcripts linked to an answer. |
 | `biography_daily_questions` | Stable question-of-the-day selection. |
+| `biography_upload_sessions` | Resumable-upload metadata, received parts and completion state. |
 
 The question bank lives in `QuestionBank.php` and dedicated question-set classes rather than database rows. Stable keys allow the wording and collection to evolve without copying 1,002 rows for every user.
 
@@ -105,18 +124,30 @@ rather than copied from those sources.
 ## Privacy model
 
 - Every route requires the existing `auth` middleware.
-- People, answers, daily questions, and attachments carry the authenticated owner ID.
-- Controllers resolve records through the authenticated owner or return `404`.
+- People, answers, daily questions and attachments retain their creator/owner ID.
+- Existing people remain private. Sharing requires both workspace membership
+  and the profile owner's explicit `workspace` visibility choice.
+- Controllers resolve records through owner or role-aware access policies and
+  return `404`/`403` without disclosing inaccessible people.
+- Relationship endpoints, event participants, Discovery signals and medical
+  aggregates are filtered so an accessible record cannot reveal an inaccessible person.
+- Medical records use stricter Owner/Admin/Researcher sharing rules.
 - Files are stored on Laravel's private `local` disk.
 - Download and deletion require an ownership check.
 - The client never receives filesystem paths.
 
-This MVP does not yet implement sharing between accounts. That is deliberate: accidental cross-family disclosure is more harmful than missing collaboration.
+See [`docs/family-chronicles/access-control.md`](family-chronicles/access-control.md)
+for the role matrix and invitation invariants.
 
 ## Main files
 
 - `app/Modules/FamilyChronicles/web.php`
 - `app/Modules/FamilyChronicles/Http/Controllers/FamilyChroniclesController.php`
+- `app/Modules/FamilyChronicles/Http/Controllers/FamilyWorkspaceController.php`
+- `app/Modules/FamilyChronicles/Http/Controllers/FamilyMedicalController.php`
+- `app/Modules/FamilyChronicles/Http/Controllers/FamilyDiscoveryController.php`
+- `app/Modules/FamilyChronicles/Services/FamilyArchiveService.php`
+- `app/Modules/FamilyChronicles/Services/FamilyWorkspaceAccess.php`
 - `app/Modules/FamilyChronicles/Services/QuestionBank.php`
 - `app/Modules/FamilyChronicles/Models/*`
 - `app/Modules/FamilyChronicles/Database/Migrations/*`
@@ -143,23 +174,30 @@ npm run test:e2e:family:docker
 
 The focused PHP suite verifies authentication, user isolation, stable daily
 questions, answer persistence, private uploads/replay, question-bank size,
-genealogy, evidence, GEDCOM and localization contracts. The Docker E2E command
+genealogy, workspaces, medical privacy, Discovery, evidence, transcripts,
+coordinates, resumable uploads, portable archives, GEDCOM and localization
+contracts. The Docker E2E command
 creates and removes its own PostgreSQL/Redis/application stack and runs
 Playwright + axe on desktop and mobile.
+
+The release snapshot is 130 tests / 2,659 assertions plus four Playwright
+desktop/mobile scenarios. The screen-reader-oriented contract review and the
+remaining human NVDA/VoiceOver speech-output checklist are documented in
+[`docs/family-chronicles/accessibility-review.md`](family-chronicles/accessibility-review.md).
 
 ## Known MVP limitations
 
 - Core dynamic metadata supports RU/UK/EN. Full editorial translations of the
   1,002 question texts and follow-ups are explicitly post-MVP; until then they
   use the documented Russian fallback.
-- New users can create a private account through the web registration page.
-- Browser microphone/camera recording is implemented locally and uses the same
-  private upload validation as selected files.
-- The local roadmap branch includes a readable family tree, life-event research
-  model and PostgreSQL-backed feature coverage.
-- No narrative book generation, transcription, notifications, or AI processing yet.
-- No account-to-account family sharing or granular per-answer permissions yet.
-- No answer version history or bundled-media export yet. Printable biography,
-  schema-versioned JSON and GEDCOM are implemented locally.
+- Browser microphone/camera recording uses the same private upload validation
+  as selected files, but still needs a human permission-flow pass on real hardware.
+- Manual reviewed transcripts are complete. Automatic transcription is not
+  enabled and requires explicit consent plus a documented private processing boundary.
+- Workspace sharing is profile-granular; per-answer permissions are not implemented.
+- Answer version history, notifications, GEDCOM import, narrative book
+  generation and other AI processing remain optional post-MVP work.
+- Portable bundled-media export is complete; a documented production
+  backup/restore drill remains operational follow-up.
 
 See `FAMILY_CHRONICLES_COVERAGE.md` for the exact coverage against the long-form specification.

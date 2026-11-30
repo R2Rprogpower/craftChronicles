@@ -98,7 +98,7 @@
     <section class="fc-card fc-person-panel" aria-labelledby="peopleTitle">
         <div>
             <h2 id="peopleTitle">О чьей жизни рассказываем?</h2>
-            <div class="fc-person-list" id="personList" role="tablist" aria-label="Профили людей" aria-live="polite"></div>
+            <div class="fc-person-list" id="personList" role="group" aria-label="Профили людей" aria-live="polite"></div>
         </div>
         <details class="fc-add-person" id="addPersonDetails">
             <summary>+ Добавить человека</summary>
@@ -433,13 +433,13 @@
             <button class="fc-button fc-button-secondary" type="button" id="pickRandom">Другой вопрос</button>
         </section>
 
-        <article class="fc-card fc-question" id="questionCard" aria-live="polite">
+        <article class="fc-card fc-question" id="questionCard">
             <div class="fc-question-meta">
                 <span id="questionCategory"></span>
                 <span id="questionStage"></span>
-                <span class="fc-status" id="answerStatus">Не начато</span>
+                <span class="fc-status" id="answerStatus" role="status" aria-live="polite" aria-atomic="true">Не начато</span>
             </div>
-            <h2 id="questionText">Выберите человека, чтобы начать.</h2>
+            <h2 id="questionText" aria-live="polite" aria-atomic="true">Выберите человека, чтобы начать.</h2>
 
             <section class="fc-follow-ups" id="followUpSection" aria-labelledby="followUpTitle" hidden>
                 <h3 id="followUpTitle">Если хочется рассказать подробнее</h3>
@@ -449,7 +449,7 @@
             <label class="fc-answer-label" for="answerText">Ваш рассказ</label>
             <textarea id="answerText" rows="10" maxlength="100000" placeholder="Можно писать свободно и возвращаться к ответу позже. Черновик сохранится автоматически."></textarea>
             <div class="fc-save-line">
-                <span id="saveState">Изменений нет</span>
+                <span id="saveState" role="status" aria-live="polite" aria-atomic="true">Изменений нет</span>
                 <span id="characterCount">0 знаков</span>
             </div>
 
@@ -466,7 +466,7 @@
                     <button class="fc-button fc-button-secondary" type="button" id="recordAudio">Записать аудио</button>
                     <button class="fc-button fc-button-secondary" type="button" id="recordVideo">Записать видео</button>
                     <button class="fc-button fc-button-quiet" type="button" id="stopRecording" hidden>Остановить</button>
-                    <span id="recordingState" aria-live="polite">Микрофон и камера включаются только после нажатия.</span>
+                    <span id="recordingState" role="status" aria-live="polite" aria-atomic="true">Микрофон и камера включаются только после нажатия.</span>
                 </div>
                 <div class="fc-upload-progress" id="uploadProgress" hidden aria-live="polite">
                     <progress id="uploadProgressBar" max="100" value="0"></progress>

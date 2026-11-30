@@ -55,10 +55,29 @@ test('has keyboard landmarks and no serious automated accessibility violations',
     await registerAndCreatePerson(page);
 
     await page.reload();
+    await expect(page.getByRole('main')).toHaveCount(1);
+    await expect(page.getByRole('heading', { level: 1, name: 'Семейная летопись' })).toHaveCount(1);
     await page.keyboard.press('Tab');
     await expect(page.locator('.fc-skip-link')).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.locator('#familyChronicles')).toBeFocused();
+
+    const people = page.getByRole('group', { name: 'Профили людей' });
+    await expect(people).toBeVisible();
+    await expect(people.getByRole('button', { name: 'Анна Тестовая' })).toHaveAttribute('aria-pressed', 'true');
+
+    const storyMode = page.getByRole('button', { name: 'История по порядку' });
+    await storyMode.click();
+    await expect(storyMode).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Вопрос дня' })).toHaveAttribute('aria-pressed', 'false');
+
+    await expect(page.getByRole('textbox', { name: 'Ваш рассказ' })).toBeVisible();
+    const progress = page.locator('[role="progressbar"]');
+    await expect(progress).toHaveAccessibleName(/\d+ из \d+/);
+    await expect(progress).toHaveAttribute('aria-valuenow', /^\d+$/);
+    await expect(page.locator('#saveState')).toHaveAttribute('role', 'status');
+    await expect(page.locator('#answerStatus')).toHaveAttribute('aria-live', 'polite');
+    await expect(page.locator('#recordingState')).toHaveAttribute('aria-atomic', 'true');
 
     const results = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])

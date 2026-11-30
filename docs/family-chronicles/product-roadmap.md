@@ -21,14 +21,14 @@ Priority order inherited from the original brief:
 | --- | --- | --- | --- |
 | 0. Discovery | Repository, infrastructure, baseline, persistent documents | Complete | Source conversation archived in this directory; MVP docs and tests exist. |
 | 1. Foundation | Auth, person registry, private ownership, family workspaces | Complete | Auth, expanded person registry, explicit profile sharing, family workspaces, expiring invitations and Owner/Admin/Contributor/Researcher/Viewer roles pass the isolated PostgreSQL regression suite. |
-| 2. Genealogy & knowledge model | Linked relationships, tree, events, testimony, sources, contradictions | Local implementation complete | Bidirectional owned relationships, graph, life events, testimony, provenance, confidence and evidence links are implemented locally and pass PostgreSQL-backed feature tests. |
+| 2. Genealogy & knowledge model | Linked relationships, tree, events, testimony, sources, contradictions | MVP complete | Bidirectional owned relationships, graph, life events, testimony, provenance, confidence and evidence links are deployed and pass PostgreSQL-backed feature tests. |
 | 3. Questionnaire | Categories, chronology, templates, localization, modes | MVP complete | 1,002 stable Russian questions, linked follow-ups and five modes exist. Profile locale and translated RU/UK/EN metadata are implemented with an explicit Russian question fallback; full editorial Ukrainian/English question translations are post-MVP. |
 | 4. Multimedia | Text, autosave, recording, uploads, archive | MVP complete | Text autosave, private uploads, audio/video recording, archive browsing, captions, human-reviewed transcripts and IndexedDB-backed resumable uploads up to 250 MB pass feature and browser coverage. Optional consent-based automatic transcription remains post-MVP. |
 | 5. Family research | Relative cards, medical history, timeline, relationship history, discovery | MVP complete | Owned/shared profiles, general and medical history, sourced testimony, search, deterministic Family Discovery signals and a privacy-preserving coordinate overview pass privacy and regression coverage. External geocoding and third-party map tiles are intentionally excluded. |
 | 6. Biography & export | Biography views, archive export, GEDCOM, narrative packages | MVP complete | Private printable biography, schema-versioned JSON, connected-component GEDCOM 5.5.1 and a self-contained ZIP with verified original media pass PostgreSQL and browser coverage. Generated editorial narrative packages remain optional. |
-| 7. UX & accessibility | Responsive UI, accessibility, localization, simplified flows | Partial | Responsive large-type UI, skip navigation, visible focus, pressed/selected states, live status, reduced motion and automated axe checks exist. Human screen-reader review and full editorial localization remain. |
+| 7. UX & accessibility | Responsive UI, accessibility, localization, simplified flows | Partial | Responsive large-type UI, skip navigation, visible focus, pressed states, focused live status, reduced motion and desktop/mobile screen-reader-oriented contract + axe checks exist. A human NVDA/VoiceOver speech-output pass and full editorial localization remain. |
 | 8. Verification | Automated/E2E/security/UX/regression/backup-restore | Partial | Full unit/feature suites, PostgreSQL migrations, PHPStan, Pint, Composer/npm audits and repeatable desktop/mobile Playwright + axe tests pass locally. Verified restore drills remain. |
-| 9. Delivery | CI/CD, deployment, guides, handover, final report | Partial | Existing CI/CD and MVP deployment docs exist. Final handover depends on previous phases. |
+| 9. Delivery | CI/CD, deployment, guides, handover, final report | MVP complete | Release `fa7b7f0c` passed GitHub Actions and blue-green deployment; production health and guest access boundaries were verified. Post-MVP operational drills remain documented follow-up. |
 
 ## Iteration queue
 
@@ -170,13 +170,13 @@ optional and must never expose private family material without explicit consent.
 
 ## Current definition of the next stable checkpoint
 
-The local implementation checkpoint now spans G2 through the first usable
-increments of G8. The complete project suite and all new migrations pass on
-PostgreSQL. A repeatable authenticated browser smoke covers profile creation,
+The deployed MVP checkpoint spans G1 through the first usable increments of G8.
+The complete project suite and all new migrations pass on PostgreSQL. A
+repeatable authenticated browser smoke covers profile creation,
 answering, private upload, portable exports, keyboard landmarks and automated
-WCAG checks on desktop and mobile. Before any commit or deployment, the
-dependency lock updates still require review and camera/microphone recording
-needs one manual permission-flow check on real hardware.
+WCAG checks on desktop and mobile. Camera/microphone recording and spoken
+screen-reader output still need one manual pass on real hardware; a verified
+backup/restore drill remains operational follow-up.
 
 ## Local verification snapshot — 2026-11-29
 
@@ -186,6 +186,10 @@ needs one manual permission-flow check on real hardware.
   transcripts, coordinates, GEDCOM and localization contracts.
 - Playwright: 4 desktop/mobile scenarios passing, including private upload,
   JSON/GEDCOM downloads, keyboard navigation and axe WCAG A/AA checks.
+- Screen-reader-oriented contracts cover landmarks, heading structure, skip
+  navigation, named controls, pressed state, progress values and focused live
+  regions. The remaining human speech-output pass is documented in
+  `docs/family-chronicles/accessibility-review.md`.
 - PHPStan for `app/Modules/FamilyChronicles`: passing with no errors.
 - PHP and JavaScript syntax checks: passing.
 - Production frontend build: passing (upstream Sass deprecation warnings remain).
@@ -193,3 +197,17 @@ needs one manual permission-flow check on real hardware.
 - `composer audit` and `npm audit`: no known security vulnerability advisories
   after the local lock updates.
 - Docker/PostgreSQL migration and feature-test gate: passing.
+
+## Accessibility and documentation follow-up — 2026-11-30
+
+- Reconciled the coverage matrix, MVP guide, deployment guide and this roadmap
+  with the deployed workspace, medical, Discovery, transcript, map and archive scope.
+- Replaced an incomplete ARIA tab pattern with native pressed profile buttons.
+- Narrowed live announcements from the full question card to atomic question,
+  answer, save and recording statuses.
+- Added browser contracts for landmarks, heading structure, skip focus, profile
+  selection, mode state, labelled answer input, progress semantics and live regions.
+- Complete PostgreSQL suite: 130 tests / 2,659 assertions passing.
+- Playwright + axe: 4/4 desktop/mobile scenarios passing.
+- Human NVDA/VoiceOver speech-output and real-device media-permission passes
+  remain explicitly manual; see `accessibility-review.md`.
