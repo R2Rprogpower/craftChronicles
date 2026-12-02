@@ -42,11 +42,11 @@ test('opens a filled fictional family demo', async ({ page }) => {
 
     const people = page.getByRole('group', { name: 'Профили людей' });
     await expect(people.getByRole('button')).toHaveCount(5);
-    await expect(people.getByRole('button', { name: /Алекс Доу · Я/ })).toBeVisible();
-    await expect(people.getByRole('button', { name: /Мира Доу · мама/ })).toBeVisible();
-    await expect(people.getByRole('button', { name: /Виктор Доу · папа/ })).toBeVisible();
-    await expect(people.getByRole('button', { name: /Лина Доу · сестра/ })).toBeVisible();
-    await expect(people.getByRole('button', { name: /Тео Доу · дедушка/ })).toBeVisible();
+    await expect(people.getByRole('button', { name: /Алекс Маркович Доу · Я/ })).toBeVisible();
+    await expect(people.getByRole('button', { name: /Мира Элисовна Доу · мама/ })).toBeVisible();
+    await expect(people.getByRole('button', { name: /Виктор Антонович Доу · папа/ })).toBeVisible();
+    await expect(people.getByRole('button', { name: /Лина Викторовна Доу · сестра/ })).toBeVisible();
+    await expect(people.getByRole('button', { name: /Тео Миронович Озёрный · дедушка/ })).toBeVisible();
     await expect(page.locator('[role="progressbar"]')).toHaveAccessibleName(/^10 из /);
 });
 
