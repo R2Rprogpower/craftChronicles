@@ -41,6 +41,9 @@ Route::middleware('guest')->group(function (): void {
     Route::post('/demo-account', [WebAuthController::class, 'startDemo'])
         ->middleware('throttle:5,60')
         ->name('demo.start');
+    Route::post('/demo-account/filled', [WebAuthController::class, 'startFilledDemo'])
+        ->middleware('throttle:5,60')
+        ->name('demo.filled.start');
 });
 
 Route::view('/surgeon', 'surgeon')->name('surgeon');

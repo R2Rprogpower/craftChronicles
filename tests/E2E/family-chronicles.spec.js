@@ -24,13 +24,30 @@ async function registerAndCreatePerson(page) {
 test('creates a temporary test account with one clear action', async ({ page }) => {
     await page.goto('/login');
     await expect(page.getByText('Только вымышленные данные')).toBeVisible();
-    await page.getByRole('button', { name: 'Начать тестирование' }).click();
+    await page.getByRole('button', { name: 'Начать с пустого аккаунта' }).click();
 
     await expect(page).toHaveURL(/\/family-chronicles$/);
     await expect(page.getByRole('heading', { name: 'Временный тестовый аккаунт' })).toBeVisible();
     await expect(page.getByRole('button', { name: /Тестировщик .* · Я/ })).toBeVisible();
     await expect(page.getByText('Для приглашения другого тестировщика создайте его вымышленную карточку и отправьте сгенерированную ссылку.')).toBeVisible();
     await expect(page.getByText('Не вводите ничего личного.')).toBeVisible();
+});
+
+test('opens a filled fictional family demo', async ({ page }) => {
+    await page.goto('/login');
+    await page.getByRole('button', { name: 'Открыть заполненное демо' }).click();
+
+    await expect(page).toHaveURL(/\/family-chronicles$/);
+    await expect(page.getByRole('heading', { name: 'Временный тестовый аккаунт' })).toBeVisible();
+
+    const people = page.getByRole('group', { name: 'Профили людей' });
+    await expect(people.getByRole('button')).toHaveCount(5);
+    await expect(people.getByRole('button', { name: /Алекс Доу · Я/ })).toBeVisible();
+    await expect(people.getByRole('button', { name: /Мира Доу · мама/ })).toBeVisible();
+    await expect(people.getByRole('button', { name: /Виктор Доу · папа/ })).toBeVisible();
+    await expect(people.getByRole('button', { name: /Лина Доу · сестра/ })).toBeVisible();
+    await expect(people.getByRole('button', { name: /Тео Доу · дедушка/ })).toBeVisible();
+    await expect(page.locator('[role="progressbar"]')).toHaveAccessibleName(/^10 из /);
 });
 
 test('creates a private biography, uploads evidence and downloads portable exports', async ({ page }) => {

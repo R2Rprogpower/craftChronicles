@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Modules\FamilyChronicles\Models\BiographyAnswer;
+use App\Modules\FamilyChronicles\Models\FamilyPerson;
+use App\Modules\FamilyChronicles\Models\FamilyRelationship;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -64,13 +67,53 @@ class WebRegistrationFeatureTest extends TestCase
         Storage::disk('local')->assertMissing("family-chronicles/uploads/{$expired->id}/chunk.part");
     }
 
+    public function test_guest_can_start_filled_demo_with_five_people_and_ten_answers(): void
+    {
+        config()->set('family-chronicles.demo_accounts_enabled', true);
+
+        $response = $this->post('/demo-account/filled');
+
+        $user = User::query()->where('email', 'like', '%@demo.craftchronicles.invalid')->firstOrFail();
+        $owner = FamilyPerson::query()
+            ->where('user_id', $user->id)
+            ->where('linked_user_id', $user->id)
+            ->firstOrFail();
+
+        $response->assertRedirect('/family-chronicles');
+        $this->assertAuthenticatedAs($user);
+        $this->assertSame('Алекс Доу', $owner->name);
+        $this->assertSame('Я', $owner->relationship);
+        $this->assertSame(5, FamilyPerson::query()->where('user_id', $user->id)->count());
+        $this->assertSame(4, FamilyRelationship::query()->where('user_id', $user->id)->count());
+        $this->assertSame(10, BiographyAnswer::query()
+            ->where('family_person_id', $owner->id)
+            ->where('status', 'answered')
+            ->count());
+        $this->assertDatabaseHas('family_people', [
+            'user_id' => $user->id,
+            'name' => 'Мира Доу',
+            'relationship' => 'мама',
+        ]);
+        $this->assertDatabaseHas('family_people', [
+            'user_id' => $user->id,
+            'name' => 'Тео Доу',
+            'relationship' => 'дедушка',
+        ]);
+        $this->assertDatabaseHas('family_workspaces', [
+            'owner_user_id' => $user->id,
+            'name' => 'Семья Доу — демо',
+        ]);
+    }
+
     public function test_login_page_explains_one_click_demo_access_when_enabled(): void
     {
         config()->set('family-chronicles.demo_accounts_enabled', true);
 
         $this->get('/login')
             ->assertOk()
-            ->assertSee('Начать тестирование')
+            ->assertSee('Начать с пустого аккаунта')
+            ->assertSee('Открыть заполненное демо')
+            ->assertSee('5 человек и 10 ответов')
             ->assertSee('Только вымышленные данные');
     }
 
@@ -79,6 +122,7 @@ class WebRegistrationFeatureTest extends TestCase
         config()->set('family-chronicles.demo_accounts_enabled', false);
 
         $this->post('/demo-account')->assertNotFound();
+        $this->post('/demo-account/filled')->assertNotFound();
         $this->assertGuest();
     }
 

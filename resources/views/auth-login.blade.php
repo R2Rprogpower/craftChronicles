@@ -39,10 +39,19 @@
                                     <form method="POST" action="{{ route('demo.start', [], false) }}">
                                         @csrf
                                         <div class="d-grid">
-                                            <button class="btn btn-success btn-lg" type="submit">Начать тестирование</button>
+                                            <button class="btn btn-outline-success btn-lg" type="submit">Начать с пустого аккаунта</button>
                                         </div>
                                     </form>
-                                    <p class="form-text mt-2 mb-4">Аккаунт действует 7 дней. После выхода восстановить доступ к нему нельзя.</p>
+                                    <form class="mt-2" method="POST" action="{{ route('demo.filled.start', [], false) }}">
+                                        @csrf
+                                        <div class="d-grid">
+                                            <button class="btn btn-success btn-lg" type="submit">Открыть заполненное демо</button>
+                                        </div>
+                                    </form>
+                                    <p class="form-text mt-2 mb-4">
+                                        Заполненное демо содержит вымышленную семью Доу: 5 человек и 10 ответов.
+                                        Каждый запуск создаёт отдельный аккаунт на 7 дней. После выхода восстановить его нельзя.
+                                    </p>
                                 </section>
                                 <hr>
                             @endif
