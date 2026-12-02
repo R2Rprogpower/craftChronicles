@@ -31,7 +31,7 @@ class WebAuthController extends Controller
         Auth::login($user);
         $request->session()->regenerate();
 
-        return redirect()->route('family-chronicles.index');
+        return redirect()->intended(route('family-chronicles.index'));
     }
 
     public function login(Request $request): RedirectResponse
@@ -49,7 +49,7 @@ class WebAuthController extends Controller
 
         $request->session()->regenerate();
 
-        return redirect()->route('dashboard');
+        return redirect()->intended(route('dashboard'));
     }
 
     public function startDemo(Request $request, FamilyWorkspaceAccess $workspaceAccess): RedirectResponse
@@ -81,7 +81,7 @@ class WebAuthController extends Controller
         $request->session()->regenerate();
 
         return redirect()
-            ->route('family-chronicles.index')
+            ->intended(route('family-chronicles.index'))
             ->with('status', 'Временный тестовый аккаунт создан. Используйте только вымышленные данные.');
     }
 

@@ -125,6 +125,8 @@ class FamilyWorkspaceAccess
     {
         $existing = FamilyWorkspace::query()->where('owner_user_id', $user->id)->oldest('id')->first();
         if ($existing !== null) {
+            $this->ensureOwnerPerson($user, $existing);
+
             return $existing;
         }
 
@@ -141,8 +143,33 @@ class FamilyWorkspaceAccess
                 'role' => self::OWNER,
                 'joined_at' => now(),
             ]);
+            $this->ensureOwnerPerson($user, $workspace);
 
             return $workspace;
         });
+    }
+
+    public function ensureOwnerPerson(User $user, FamilyWorkspace $workspace): FamilyPerson
+    {
+        /** @var FamilyPerson $person */
+        $person = FamilyPerson::query()->firstOrCreate([
+            'family_workspace_id' => $workspace->id,
+            'linked_user_id' => $user->id,
+        ], [
+            'user_id' => $user->id,
+            'visibility' => 'workspace',
+            'name' => $user->name,
+            'relationship' => 'Я',
+            'locale' => 'ru',
+        ]);
+
+        if ($person->relationship !== 'Я' || $person->visibility !== 'workspace') {
+            $person->update([
+                'relationship' => 'Я',
+                'visibility' => 'workspace',
+            ]);
+        }
+
+        return $person;
     }
 }

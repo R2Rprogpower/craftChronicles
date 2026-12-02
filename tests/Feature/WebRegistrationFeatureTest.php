@@ -36,6 +36,13 @@ class WebRegistrationFeatureTest extends TestCase
             'user_id' => $user->id,
             'role' => 'owner',
         ]);
+        $this->assertDatabaseHas('family_people', [
+            'user_id' => $user->id,
+            'linked_user_id' => $user->id,
+            'name' => $user->name,
+            'relationship' => 'Я',
+            'visibility' => 'workspace',
+        ]);
     }
 
     public function test_starting_demo_account_removes_expired_demo_account_and_files(): void
@@ -75,6 +82,15 @@ class WebRegistrationFeatureTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_demo_account_returns_to_the_invitation_that_required_login(): void
+    {
+        config()->set('family-chronicles.demo_accounts_enabled', true);
+
+        $this->withSession(['url.intended' => 'http://localhost/family-chronicles/invitations/example-token'])
+            ->post('/demo-account')
+            ->assertRedirect('http://localhost/family-chronicles/invitations/example-token');
+    }
+
     public function test_guest_can_register_and_is_redirected_to_family_chronicles(): void
     {
         $response = $this->post('/register', [
@@ -88,6 +104,11 @@ class WebRegistrationFeatureTest extends TestCase
 
         $response->assertRedirect('/family-chronicles');
         $this->assertAuthenticatedAs($user);
+        $this->assertDatabaseHas('family_people', [
+            'user_id' => $user->id,
+            'linked_user_id' => $user->id,
+            'relationship' => 'Я',
+        ]);
     }
 
     public function test_registration_rejects_duplicate_email_and_short_password(): void

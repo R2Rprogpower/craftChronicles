@@ -28,7 +28,8 @@ test('creates a temporary test account with one clear action', async ({ page }) 
 
     await expect(page).toHaveURL(/\/family-chronicles$/);
     await expect(page.getByRole('heading', { name: 'Временный тестовый аккаунт' })).toBeVisible();
-    await expect(page.getByText(/@demo\.craftchronicles\.invalid/)).toBeVisible();
+    await expect(page.getByRole('button', { name: /Тестировщик .* · Я/ })).toBeVisible();
+    await expect(page.getByText('Для приглашения другого тестировщика создайте его вымышленную карточку и отправьте сгенерированную ссылку.')).toBeVisible();
     await expect(page.getByText('Не вводите ничего личного.')).toBeVisible();
 });
 
@@ -62,6 +63,24 @@ test('creates a private biography, uploads evidence and downloads portable expor
     await expect((await gedcomDownload).suggestedFilename()).toMatch(/\.ged$/);
 });
 
+test('creates a person-bound invitation without an email', async ({ page }) => {
+    await registerAndCreatePerson(page);
+
+    await page.getByText('+ Добавить человека').click();
+    await page.locator('#personForm').getByLabel('Имя').fill('Карина Тестовая');
+    await page.locator('#personForm').getByLabel('Кем приходится').fill('сестра');
+    await page.locator('#personForm').getByRole('button', { name: 'Сохранить' }).click();
+    await expect(page.locator('#toast')).toContainText('Человек добавлен');
+
+    await page.locator('#familySpacesDetails summary').click();
+    await page.locator('#inviteWorkspace').selectOption({ index: 1 });
+    await page.locator('#invitePerson').selectOption({ label: 'Карина Тестовая — сестра' });
+    await page.locator('#familyInviteForm').getByRole('button', { name: 'Создать приглашение' }).click();
+
+    await expect(page.locator('#familyInviteResult')).toContainText('Приглашение для Карина Тестовая — сестра.');
+    await expect(page.locator('#familyInviteResult a')).toHaveAttribute('href', /\/family-chronicles\/invitations\//);
+});
+
 test('has keyboard landmarks and no serious automated accessibility violations', async ({ page }) => {
     await registerAndCreatePerson(page);
 
@@ -75,7 +94,9 @@ test('has keyboard landmarks and no serious automated accessibility violations',
 
     const people = page.getByRole('group', { name: 'Профили людей' });
     await expect(people).toBeVisible();
-    await expect(people.getByRole('button', { name: 'Анна Тестовая' })).toHaveAttribute('aria-pressed', 'true');
+    const anna = people.getByRole('button', { name: 'Анна Тестовая' });
+    await anna.click();
+    await expect(anna).toHaveAttribute('aria-pressed', 'true');
 
     const storyMode = page.getByRole('button', { name: 'История по порядку' });
     await storyMode.click();

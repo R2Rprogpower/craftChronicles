@@ -26,6 +26,8 @@ class FamilyWorkspaceController extends Controller
 
     public function index(Request $request): JsonResponse
     {
+        $this->access->ensurePersonalWorkspace($request->user());
+
         /** @var \Illuminate\Database\Eloquent\Collection<int, FamilyWorkspaceMember> $memberships */
         $memberships = FamilyWorkspaceMember::query()
             ->with(['workspace.members.user'])
@@ -61,6 +63,7 @@ class FamilyWorkspaceController extends Controller
                 'role' => FamilyWorkspaceAccess::OWNER,
                 'joined_at' => now(),
             ]);
+            $this->access->ensureOwnerPerson($request->user(), $workspace);
 
             return $workspace;
         });
@@ -87,18 +90,22 @@ class FamilyWorkspaceController extends Controller
     {
         abort_unless($this->access->canManageWorkspace($request->user(), $workspace), 404);
         $validated = $request->validate([
-            'email' => ['required', 'email:rfc', 'max:255'],
+            'email' => ['nullable', 'email:rfc', 'max:255', 'required_without:intended_person_id'],
             'role' => ['required', Rule::in([
                 FamilyWorkspaceAccess::ADMIN,
                 FamilyWorkspaceAccess::CONTRIBUTOR,
                 FamilyWorkspaceAccess::VIEWER,
                 FamilyWorkspaceAccess::RESEARCHER,
             ])],
-            'intended_person_id' => ['nullable', 'integer'],
+            'intended_person_id' => ['nullable', 'integer', 'required_without:email'],
         ]);
-        $email = Str::lower(trim((string) $validated['email']));
+        $email = isset($validated['email']) && trim((string) $validated['email']) !== ''
+            ? Str::lower(trim((string) $validated['email']))
+            : null;
         /** @var User|null $existingUser */
-        $existingUser = User::query()->whereRaw('LOWER(email) = ?', [$email])->first();
+        $existingUser = $email === null
+            ? null
+            : User::query()->whereRaw('LOWER(email) = ?', [$email])->first();
         if ($existingUser !== null && $this->access->membership($existingUser, $workspace->id) !== null) {
             throw ValidationException::withMessages(['email' => 'Пользователь уже состоит в этом пространстве.']);
         }
@@ -128,6 +135,8 @@ class FamilyWorkspaceController extends Controller
                 'email' => $invitation->email,
                 'role' => $invitation->role,
                 'intended_person_id' => $invitation->intended_person_id,
+                'intended_person_name' => $intendedPerson?->name,
+                'intended_person_relationship' => $intendedPerson?->relationship,
                 'expires_at' => $invitation->expires_at,
                 'accept_url' => route('family-chronicles.invitations.show', ['token' => $plainToken]),
             ],
@@ -144,21 +153,38 @@ class FamilyWorkspaceController extends Controller
         return view('family-chronicles.invitation', [
             'invitation' => $invitation,
             'token' => $token,
-            'emailMatches' => Str::lower($request->user()->email) === $invitation->email,
+            'emailMatches' => $invitation->email === null
+                || Str::lower($request->user()->email) === $invitation->email,
             'available' => $invitation->accepted_at === null && ! $invitation->expires_at->isPast(),
         ]);
     }
 
     public function accept(Request $request, string $token): JsonResponse|RedirectResponse
     {
-        $invitation = FamilyWorkspaceInvitation::query()
-            ->with(['workspace', 'intendedPerson'])
-            ->where('token_hash', hash('sha256', $token))
-            ->firstOrFail();
-        abort_if($invitation->accepted_at !== null || $invitation->expires_at->isPast(), 410);
-        abort_unless(Str::lower($request->user()->email) === $invitation->email, 403);
+        $invitation = DB::transaction(function () use ($request, $token): FamilyWorkspaceInvitation {
+            /** @var FamilyWorkspaceInvitation $invitation */
+            $invitation = FamilyWorkspaceInvitation::query()
+                ->where('token_hash', hash('sha256', $token))
+                ->lockForUpdate()
+                ->firstOrFail();
+            abort_if($invitation->accepted_at !== null || $invitation->expires_at->isPast(), 410);
+            if ($invitation->email !== null) {
+                abort_unless(Str::lower($request->user()->email) === $invitation->email, 403);
+            }
+            abort_if(
+                $this->access->membership($request->user(), $invitation->family_workspace_id) !== null,
+                409,
+                'Вы уже состоите в этом семейном пространстве.',
+            );
 
-        DB::transaction(function () use ($request, $invitation): void {
+            if ($invitation->intended_person_id !== null) {
+                $linked = FamilyPerson::query()
+                    ->whereKey($invitation->intended_person_id)
+                    ->whereNull('linked_user_id')
+                    ->update(['linked_user_id' => $request->user()->id]);
+                abort_if($linked !== 1, 410, 'Карточка человека уже связана с другим аккаунтом.');
+            }
+
             FamilyWorkspaceMember::query()->updateOrCreate([
                 'family_workspace_id' => $invitation->family_workspace_id,
                 'user_id' => $request->user()->id,
@@ -167,12 +193,8 @@ class FamilyWorkspaceController extends Controller
                 'joined_at' => now(),
             ]);
             $invitation->update(['accepted_at' => now()]);
-            if ($invitation->intended_person_id !== null) {
-                FamilyPerson::query()
-                    ->whereKey($invitation->intended_person_id)
-                    ->whereNull('linked_user_id')
-                    ->update(['linked_user_id' => $request->user()->id]);
-            }
+
+            return $invitation;
         });
 
         if (! $request->expectsJson()) {
@@ -253,7 +275,7 @@ class FamilyWorkspaceController extends Controller
         $unlinkedPeople = $workspace->people()
             ->whereNull('linked_user_id')
             ->orderBy('name')
-            ->get(['id', 'name']);
+            ->get(['id', 'name', 'relationship']);
 
         return [
             'id' => $workspace->id,
@@ -264,7 +286,11 @@ class FamilyWorkspaceController extends Controller
             'can_manage' => $this->access->canManageWorkspace($viewer, $workspace),
             'members' => $members->map(fn (FamilyWorkspaceMember $member): array => $this->memberPayload($member))->values(),
             'unlinked_people' => $unlinkedPeople
-                ->map(static fn (FamilyPerson $person): array => ['id' => $person->id, 'name' => $person->name])
+                ->map(static fn (FamilyPerson $person): array => [
+                    'id' => $person->id,
+                    'name' => $person->name,
+                    'relationship' => $person->relationship,
+                ])
                 ->values(),
         ];
     }

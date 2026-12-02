@@ -11,9 +11,14 @@
     <section class="fc-card">
         <p class="fc-eyebrow">Family Chronicles</p>
         <h1>Приглашение в «{{ $invitation->workspace->name }}»</h1>
-        <p>Роль: <strong>{{ $invitation->role }}</strong>. Приглашение предназначено для {{ $invitation->email }}.</p>
+        <p>Роль: <strong>{{ $invitation->role }}</strong>.</p>
+        @if ($invitation->email)
+            <p>Приглашение предназначено для {{ $invitation->email }}.</p>
+        @else
+            <p><strong>Это персональная одноразовая ссылка.</strong> Не пересылайте её другим людям.</p>
+        @endif
         @if ($invitation->intendedPerson)
-            <p>После принятия ваш аккаунт будет связан с карточкой <strong>{{ $invitation->intendedPerson->name }}</strong>.</p>
+            <p>После принятия ваш аккаунт будет связан с карточкой <strong>{{ $invitation->intendedPerson->name }}</strong>@if($invitation->intendedPerson->relationship) — {{ $invitation->intendedPerson->relationship }}@endif.</p>
         @endif
         @if (! $available)
             <p>Эта ссылка уже использована или срок её действия закончился.</p>

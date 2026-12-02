@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $family_workspace_id
  * @property int $invited_by_user_id
  * @property int|null $intended_person_id
- * @property string $email
+ * @property string|null $email
  * @property string $role
  * @property string $token_hash
  * @property \Illuminate\Support\Carbon $expires_at

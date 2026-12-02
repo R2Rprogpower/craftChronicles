@@ -165,6 +165,7 @@
 
     function renderWorkspaceOptions() {
         const manageable = state.workspaces.filter(workspace => workspace.can_manage);
+        const currentInviteWorkspace = els.inviteWorkspace.value;
         els.inviteWorkspace.innerHTML = '<option value="">Выберите пространство</option>';
         manageable.forEach(workspace => {
             const option = document.createElement('option');
@@ -172,6 +173,9 @@
             option.textContent = workspace.name;
             els.inviteWorkspace.append(option);
         });
+        if (manageable.some(workspace => String(workspace.id) === currentInviteWorkspace)) {
+            els.inviteWorkspace.value = currentInviteWorkspace;
+        }
         renderInvitePeople();
 
         const current = els.profileWorkspace.value;
@@ -187,11 +191,13 @@
 
     function renderInvitePeople() {
         const workspace = state.workspaces.find(item => Number(item.id) === Number(els.inviteWorkspace.value));
-        els.invitePerson.innerHTML = '<option value="">Не связывать</option>';
+        els.invitePerson.innerHTML = '<option value="">Выберите человека</option>';
         (workspace?.unlinked_people || []).forEach(person => {
             const option = document.createElement('option');
             option.value = String(person.id);
-            option.textContent = person.name;
+            option.textContent = person.relationship
+                ? `${person.name} — ${person.relationship}`
+                : `${person.name} — родство не указано`;
             els.invitePerson.append(option);
         });
     }
@@ -1449,6 +1455,7 @@
             els.personForm.reset();
             els.addPersonDetails.open = false;
             await load(result.person.id);
+            await loadWorkspaces();
             toast('Человек добавлен');
         } catch (error) { showError(error); }
     });
@@ -1477,13 +1484,17 @@
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({
-                    email: form.get('email'),
                     role: form.get('role'),
                     intended_person_id: form.get('intended_person_id') ? Number(form.get('intended_person_id')) : null,
                 }),
             });
             els.familyInviteResult.innerHTML = '';
-            const label = document.createTextNode('Ссылка действует 7 дней: ');
+            const relationship = result.invitation.intended_person_relationship
+                ? ` — ${result.invitation.intended_person_relationship}`
+                : '';
+            const label = document.createTextNode(
+                `Приглашение для ${result.invitation.intended_person_name}${relationship}. Ссылка действует 7 дней: `,
+            );
             const link = document.createElement('a');
             link.href = result.invitation.accept_url;
             link.textContent = result.invitation.accept_url;

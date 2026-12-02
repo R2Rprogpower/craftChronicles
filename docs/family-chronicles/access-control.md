@@ -29,16 +29,25 @@ auditable flow.
 ## Invitations
 
 - The database stores only a SHA-256 hash of the random invitation token.
-- An invitation is bound to a normalized email address.
+- The normal UI binds an invitation to an unlinked person card in the selected
+  workspace; the card contains the person's display name and relationship to
+  the workspace owner.
 - It expires after seven days and can be accepted once.
-- Acceptance requires an authenticated account with the invited email.
+- The person-bound URL is a bearer link: the first authenticated non-member who
+  accepts it becomes the linked account for that card. Owners must send it
+  privately and never post it to a shared chat.
+- Legacy email-bound invitations remain accepted and still require the matching
+  normalized account email.
 - The plaintext token appears only in the generated acceptance URL.
 
 ## Compatibility
 
 Existing records retain their creator in `user_id`. Shared collaborators do not
-take ownership when editing. New personal accounts receive an owner workspace;
-existing accounts with Family Chronicles data are backfilled during migration.
+take ownership when editing. New personal accounts receive an owner workspace
+and a workspace-visible self profile marked `Я`. Existing owners receive that
+profile lazily when they open Family Chronicles. A user may be linked to one
+person card per workspace, allowing the same account to be «Я» in its own
+workspace and a relative in another one.
 
 ## Verification
 

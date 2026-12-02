@@ -49,7 +49,7 @@
         <aside class="fc-card fc-demo-notice" role="note" aria-labelledby="demoAccountTitle">
             <h2 id="demoAccountTitle">Временный тестовый аккаунт</h2>
             <p><strong>Не вводите ничего личного.</strong> Используйте только вымышленные имена, истории и безопасные тестовые файлы.</p>
-            <p>Ваш тестовый email для приглашений: <code>{{ auth()->user()->email }}</code></p>
+            <p>Для приглашения другого тестировщика создайте его вымышленную карточку и отправьте сгенерированную ссылку.</p>
             <p>Аккаунт удалится через 7 дней. После выхода войти в него снова не получится.</p>
         </aside>
     @endif
@@ -83,9 +83,6 @@
             <label>Пространство
                 <select name="family_workspace_id" id="inviteWorkspace" required></select>
             </label>
-            <label>Email участника
-                <input name="email" type="email" required maxlength="255" autocomplete="email">
-            </label>
             <label>Роль
                 <select name="role" id="inviteRole" required>
                     <option value="viewer">Читатель</option>
@@ -94,11 +91,12 @@
                     <option value="admin">Администратор</option>
                 </select>
             </label>
-            <label>Связать с карточкой человека
-                <select name="intended_person_id" id="invitePerson">
-                    <option value="">Не связывать</option>
+            <label>Кого приглашаете
+                <select name="intended_person_id" id="invitePerson" required>
+                    <option value="">Выберите человека</option>
                 </select>
             </label>
+            <p class="fc-profile-intro">Ссылка одноразовая и действует 7 дней. Отправляйте её только нужному человеку: доступ получит тот, кто первым примет приглашение.</p>
             <button class="fc-button fc-button-secondary" type="submit">Создать приглашение</button>
         </form>
         <div id="familyInviteResult" class="fc-profile-intro" aria-live="polite"></div>

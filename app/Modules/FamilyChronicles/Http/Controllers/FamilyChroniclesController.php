@@ -56,8 +56,10 @@ class FamilyChroniclesController extends Controller
         'other' => 'Другой родственник',
     ];
 
-    public function index(QuestionBank $questions): View
+    public function index(Request $request, QuestionBank $questions): View
     {
+        $this->workspaceAccess->ensurePersonalWorkspace($request->user());
+
         return view('family-chronicles.index', [
             'questionCount' => count($questions->all()),
         ]);

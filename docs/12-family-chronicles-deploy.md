@@ -26,7 +26,9 @@ No separate service, queue, cron job, environment variable, frontend build, or d
 10. Upload a small image and download it.
 11. Upload a file above 50 MB, interrupt it, reload and confirm resumable progress.
 12. Add a manual transcript and confirm JSON/ZIP export contains it while the original checksum stays unchanged.
-13. Create a workspace invitation, accept it with the invited account and verify the configured role boundary.
+13. Create an unlinked person card with a relationship, generate its one-time
+    invitation URL, accept it with another account and verify both the person
+    binding and configured role boundary.
 14. Verify another account cannot see private people, answers, medical records or Discovery signals.
 15. Download the portable ZIP and verify its manifest/checksums before deleting the test data.
 16. Complete the human speech-output checklist in

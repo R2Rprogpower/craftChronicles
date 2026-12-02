@@ -123,6 +123,71 @@ class FamilyWorkspaceFeatureTest extends TestCase
         $this->actingAs($recipient)->postJson("/family-chronicles/invitations/{$token}")->assertGone();
     }
 
+    public function test_owner_can_invite_by_person_link_without_email(): void
+    {
+        $owner = User::factory()->create(['name' => 'Руслан']);
+        $recipient = User::factory()->create();
+        $workspaceId = (int) $this->actingAs($owner)
+            ->getJson('/family-chronicles/workspaces')
+            ->assertOk()
+            ->json('workspaces.0.id');
+        $person = FamilyPerson::query()->create([
+            'user_id' => $owner->id,
+            'family_workspace_id' => $workspaceId,
+            'visibility' => 'workspace',
+            'name' => 'Карина Тестовая',
+            'relationship' => 'сестра',
+        ]);
+
+        $response = $this->actingAs($owner)
+            ->postJson("/family-chronicles/workspaces/{$workspaceId}/invitations", [
+                'role' => 'contributor',
+                'intended_person_id' => $person->id,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('invitation.email', null)
+            ->assertJsonPath('invitation.intended_person_name', 'Карина Тестовая')
+            ->assertJsonPath('invitation.intended_person_relationship', 'сестра');
+        $token = basename((string) $response->json('invitation.accept_url'));
+
+        $this->actingAs($recipient)->postJson("/family-chronicles/invitations/{$token}")
+            ->assertOk();
+
+        $this->assertDatabaseHas('family_workspace_members', [
+            'family_workspace_id' => $workspaceId,
+            'user_id' => $recipient->id,
+            'role' => 'contributor',
+        ]);
+        $this->assertSame($recipient->id, $person->fresh()->linked_user_id);
+        $this->actingAs(User::factory()->create())
+            ->postJson("/family-chronicles/invitations/{$token}")
+            ->assertGone();
+    }
+
+    public function test_person_link_invitation_requires_an_unlinked_person_from_the_workspace(): void
+    {
+        $owner = User::factory()->create();
+        $workspaceId = (int) $this->actingAs($owner)
+            ->getJson('/family-chronicles/workspaces')
+            ->json('workspaces.0.id');
+
+        $this->actingAs($owner)
+            ->postJson("/family-chronicles/workspaces/{$workspaceId}/invitations", ['role' => 'viewer'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('intended_person_id');
+
+        $ownerPerson = FamilyPerson::query()
+            ->where('family_workspace_id', $workspaceId)
+            ->where('linked_user_id', $owner->id)
+            ->firstOrFail();
+        $this->actingAs($owner)
+            ->postJson("/family-chronicles/workspaces/{$workspaceId}/invitations", [
+                'role' => 'viewer',
+                'intended_person_id' => $ownerPerson->id,
+            ])
+            ->assertNotFound();
+    }
+
     public function test_sensitive_medical_history_has_stricter_access_than_shared_profile(): void
     {
         $owner = User::factory()->create();
