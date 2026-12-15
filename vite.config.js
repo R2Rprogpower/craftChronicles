@@ -12,6 +12,7 @@ export default defineConfig({
                 'resources/scss/app.scss',
                 'resources/js/app.js',
                 'resources/js/brand-platform/main.jsx',
+                'resources/js/flappy-bird/main.jsx',
             ],
             refresh: true,
         }),
