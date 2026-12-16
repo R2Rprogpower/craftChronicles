@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\MovieTierList\Http\Controllers;
 
 use App\Http\Controllers\Controller;
-use App\Modules\MovieTierList\Http\Requests\UpdateMovieTierListRequest;
+use App\Modules\MovieTierList\Http\Requests\UpdateVvekattMovieTierListRequest;
 use App\Modules\MovieTierList\Services\MovieTierListContent;
 use App\Modules\MovieTierList\Services\VvekattMovieTierListEditorAccess;
 use App\Modules\MovieTierList\Services\VvekattMovieTierListService;
@@ -63,7 +63,7 @@ class VvekattMovieTierListController extends Controller
             ->withCookie($access->forgetCookie());
     }
 
-    public function update(UpdateMovieTierListRequest $request, VvekattMovieTierListService $service): JsonResponse
+    public function update(UpdateVvekattMovieTierListRequest $request, VvekattMovieTierListService $service): JsonResponse
     {
         /** @var array{revision: int, tiers: list<array<string, mixed>>, movies: list<array<string, mixed>>} $data */
         $data = $request->validated();
