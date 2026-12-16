@@ -7,7 +7,7 @@ namespace App\Modules\MovieTierList\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Modules\MovieTierList\Http\Requests\UpdateMovieTierListRequest;
 use App\Modules\MovieTierList\Services\MovieTierListContent;
-use App\Modules\MovieTierList\Services\MovieTierListEditorAccess;
+use App\Modules\MovieTierList\Services\VvekattMovieTierListEditorAccess;
 use App\Modules\MovieTierList\Services\VvekattMovieTierListService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
@@ -21,7 +21,7 @@ class VvekattMovieTierListController extends Controller
         Request $request,
         VvekattMovieTierListService $service,
         MovieTierListContent $content,
-        MovieTierListEditorAccess $access,
+        VvekattMovieTierListEditorAccess $access,
     ): View {
         $tierList = $service->get();
         $pageContent = $content->get();
@@ -32,8 +32,27 @@ class VvekattMovieTierListController extends Controller
             'movies' => $tierList->payload['movies'] ?? [],
             'revision' => $tierList->revision,
             'canEdit' => $access->canEdit($request),
-            'clientIp' => $access->candidateIps($request)[0] ?? 'не определён',
+            'editorClaimed' => $access->isClaimed(),
         ]);
+    }
+
+    public function claimEditor(Request $request, VvekattMovieTierListEditorAccess $access): JsonResponse
+    {
+        $data = $request->validate([
+            'login' => ['required', 'string', 'min:3', 'max:100'],
+            'password' => ['required', 'string', 'min:8', 'max:200'],
+        ]);
+
+        $token = $access->claim($data['login'], $data['password']);
+
+        if ($token === null) {
+            return response()->json([
+                'message' => 'Редактирование уже закреплено за другим браузером.',
+            ], Response::HTTP_CONFLICT);
+        }
+
+        return response()->json(['message' => 'Доступ сохранён в этом браузере.'])
+            ->withCookie($access->cookie($token));
     }
 
     public function update(UpdateMovieTierListRequest $request, VvekattMovieTierListService $service): JsonResponse
