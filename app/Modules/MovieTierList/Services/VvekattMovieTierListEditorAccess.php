@@ -62,4 +62,14 @@ class VvekattMovieTierListEditorAccess
             Cookie::SAMESITE_STRICT,
         );
     }
+
+    public function reset(): void
+    {
+        VvekattMovieEditor::query()->delete();
+    }
+
+    public function forgetCookie(): Cookie
+    {
+        return app(CookieJar::class)->forget(self::COOKIE, '/');
+    }
 }

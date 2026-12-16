@@ -22,6 +22,10 @@ Route::post('/vvekatt-movies/editor/claim', [VvekattMovieTierListController::cla
     ->middleware('throttle:5,1')
     ->name('vvekatt-movies.editor.claim');
 
+Route::get('/vvekatt-movies/reset-editor', [VvekattMovieTierListController::class, 'resetEditor'])
+    ->middleware([EnsureMovieTierListEditorIp::class, 'throttle:5,1'])
+    ->name('vvekatt-movies.editor.reset');
+
 Route::put('/vvekatt-movies', [VvekattMovieTierListController::class, 'update'])
     ->middleware([EnsureVvekattMovieTierListEditor::class, 'throttle:30,1'])
     ->name('vvekatt-movies.update');

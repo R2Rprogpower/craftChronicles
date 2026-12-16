@@ -92,6 +92,40 @@ class VvekattMovieTierListFeatureTest extends TestCase
         $this->assertSame(2, MovieTierList::query()->where('slug', 'vvekatt-movies')->value('revision'));
     }
 
+    public function test_owner_ip_can_reset_editor_and_allow_a_new_claim(): void
+    {
+        config(['movie-tier-list.editor_ips' => ['198.51.100.25']]);
+
+        $this->postJson('/vvekatt-movies/editor/claim', [
+            'login' => 'first-owner',
+            'password' => 'first-secret-2026',
+        ])->assertOk();
+
+        $this->assertDatabaseCount('vvekatt_movie_editors', 1);
+
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.25'])
+            ->get('/vvekatt-movies/reset-editor')
+            ->assertOk()
+            ->assertSee('Редактор сброшен', false)
+            ->assertCookieExpired(VvekattMovieTierListEditorAccess::COOKIE);
+
+        $this->assertDatabaseCount('vvekatt_movie_editors', 0);
+
+        $this->postJson('/vvekatt-movies/editor/claim', [
+            'login' => 'new-owner',
+            'password' => 'new-secret-2026',
+        ])->assertOk();
+    }
+
+    public function test_other_ips_cannot_reset_the_editor(): void
+    {
+        config(['movie-tier-list.editor_ips' => ['198.51.100.25']]);
+
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.8'])
+            ->get('/vvekatt-movies/reset-editor')
+            ->assertForbidden();
+    }
+
     /** @return array<string, mixed> */
     private function payload(): array
     {

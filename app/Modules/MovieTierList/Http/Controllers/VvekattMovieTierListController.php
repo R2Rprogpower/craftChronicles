@@ -55,6 +55,14 @@ class VvekattMovieTierListController extends Controller
             ->withCookie($access->cookie($token));
     }
 
+    public function resetEditor(VvekattMovieTierListEditorAccess $access): Response
+    {
+        $access->reset();
+
+        return response()->view('vvekatt-movies-editor-reset')
+            ->withCookie($access->forgetCookie());
+    }
+
     public function update(UpdateMovieTierListRequest $request, VvekattMovieTierListService $service): JsonResponse
     {
         /** @var array{revision: int, tiers: list<array<string, mixed>>, movies: list<array<string, mixed>>} $data */
