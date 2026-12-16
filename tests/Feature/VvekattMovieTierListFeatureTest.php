@@ -19,6 +19,7 @@ class VvekattMovieTierListFeatureTest extends TestCase
     {
         $this->get('/vvekatt-movies')
             ->assertOk()
+            ->assertSee('Тир-лист фильмов', false)
             ->assertSee('Фильмов: ${movies.length}', false)
             ->assertSee('const CAN_EDIT=false', false)
             ->assertSee('Редактировать', false)

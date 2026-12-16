@@ -25,6 +25,7 @@ class VvekattMovieTierListController extends Controller
     ): View {
         $tierList = $service->get();
         $pageContent = $content->get();
+        $pageContent['meta']['title'] = 'Тир-лист фильмов';
 
         return view('vvekatt-movies', [
             'content' => $pageContent,
