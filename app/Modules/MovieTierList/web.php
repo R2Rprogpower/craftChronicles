@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Modules\MovieTierList\Http\Controllers\MovieTierListController;
+use App\Modules\MovieTierList\Http\Controllers\VvekattMovieTierListController;
 use App\Modules\MovieTierList\Http\Middleware\EnsureMovieTierListEditorIp;
 use Illuminate\Support\Facades\Route;
 
@@ -12,3 +13,10 @@ Route::get('/movies-tier-list', [MovieTierListController::class, 'show'])
 Route::put('/movies-tier-list', [MovieTierListController::class, 'update'])
     ->middleware([EnsureMovieTierListEditorIp::class, 'throttle:30,1'])
     ->name('movies-tier-list.update');
+
+Route::get('/vvekatt-movies', [VvekattMovieTierListController::class, 'show'])
+    ->name('vvekatt-movies.show');
+
+Route::put('/vvekatt-movies', [VvekattMovieTierListController::class, 'update'])
+    ->middleware([EnsureMovieTierListEditorIp::class, 'throttle:30,1'])
+    ->name('vvekatt-movies.update');
