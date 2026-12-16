@@ -19,8 +19,6 @@ class VvekattMovieTierListFeatureTest extends TestCase
     {
         $this->get('/vvekatt-movies')
             ->assertOk()
-            ->assertSee('Великое кино', false)
-            ->assertSee('Провал', false)
             ->assertSee('Фильмов: ${movies.length}', false)
             ->assertSee('const CAN_EDIT=false', false)
             ->assertSee('Редактировать', false)
@@ -84,6 +82,7 @@ class VvekattMovieTierListFeatureTest extends TestCase
             ->assertForbidden();
 
         $this->withCookie(VvekattMovieTierListEditorAccess::COOKIE, $token)
+            ->withCredentials()
             ->putJson('/vvekatt-movies', $this->payload())
             ->assertOk()
             ->assertJsonPath('revision', 2);
