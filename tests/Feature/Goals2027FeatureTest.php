@@ -24,8 +24,13 @@ class Goals2027FeatureTest extends TestCase
             ->get('/goals-2027')
             ->assertOk()
             ->assertSee('Карта целей 2027', false)
-            ->assertSee('Личная жизнь', false)
+            ->assertSee('id="tabs"', false)
             ->assertDontSee('＋ Добавить цель', false);
+
+        $this->assertSame(
+            'Личная жизнь',
+            GoalBoard::query()->where('slug', 'goals-2027')->firstOrFail()->payload['categories'][0]['name'],
+        );
 
         $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.25'])
             ->get('/goals-2027')
@@ -59,7 +64,7 @@ class Goals2027FeatureTest extends TestCase
 
         $response = $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.25'])
             ->post('/goals-2027/attachments', [
-                'file' => UploadedFile::fake()->image('idea.jpg'),
+                'file' => UploadedFile::fake()->create('idea.jpg', 12, 'image/jpeg'),
             ]);
 
         $response->assertCreated()
