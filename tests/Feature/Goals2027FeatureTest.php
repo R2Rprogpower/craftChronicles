@@ -8,7 +8,9 @@ use App\Modules\Goals2027\Models\GoalBoard;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Tests\TestCase;
+use ZipArchive;
 
 class Goals2027FeatureTest extends TestCase
 {
@@ -63,6 +65,54 @@ class Goals2027FeatureTest extends TestCase
         $response->assertCreated()
             ->assertJsonPath('attachment.name', 'idea.jpg')
             ->assertJsonPath('attachment.type', 'image');
+    }
+
+    public function test_owner_can_export_and_import_a_self_contained_archive(): void
+    {
+        if (! class_exists(ZipArchive::class)) {
+            $this->markTestSkipped('The ZIP extension is unavailable.');
+        }
+
+        Storage::fake('public');
+        Storage::disk('public')->put('goals-2027/idea.txt', 'portable attachment');
+        config(['movie-tier-list.editor_ips' => ['198.51.100.25'], 'movie-tier-list.editor_ip_hashes' => []]);
+
+        $payload = $this->payload();
+        $payload['goals'][0]['attachments'] = [[
+            'name' => 'idea.txt',
+            'url' => 'http://localhost/storage/goals-2027/idea.txt',
+            'type' => 'file',
+        ]];
+
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.25'])
+            ->putJson('/goals-2027', $payload)
+            ->assertOk();
+
+        $export = $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.25'])
+            ->get('/goals-2027/export')
+            ->assertOk()
+            ->assertDownload('goals-2027.zip');
+
+        $this->assertInstanceOf(BinaryFileResponse::class, $export->baseResponse);
+        /** @var BinaryFileResponse $binaryResponse */
+        $binaryResponse = $export->baseResponse;
+        $archivePath = $binaryResponse->getFile()->getPathname();
+        $copyPath = tempnam(sys_get_temp_dir(), 'goals-import-');
+        $this->assertNotFalse($copyPath);
+        copy($archivePath, $copyPath);
+
+        GoalBoard::query()->where('slug', 'goals-2027')->update([
+            'payload' => ['categories' => [], 'goals' => []],
+            'revision' => 3,
+        ]);
+
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.25'])
+            ->post('/goals-2027/import', [
+                'archive' => new UploadedFile($copyPath, 'goals-2027.zip', 'application/zip', null, true),
+            ])
+            ->assertOk()
+            ->assertJsonPath('payload.goals.0.title', 'Написать исследование')
+            ->assertJsonPath('payload.goals.0.attachments.0.name', 'idea.txt');
     }
 
     /** @return array<string, mixed> */
