@@ -12,13 +12,9 @@ class EnsureHomeDelikatesAdmin
 {
     public function handle(Request $request, Closure $next): Response
     {
-        $user = $request->user();
-
-        abort_unless(
-            $user !== null && $user->hasAnyRole(['super-admin', 'admin']),
-            Response::HTTP_FORBIDDEN,
-            'Цей розділ доступний лише адміністратору.'
-        );
+        if ($request->session()->get('home_delikates_admin_authenticated') !== true) {
+            return redirect()->guest(route('home-delikates.admin.login'));
+        }
 
         return $next($request);
     }

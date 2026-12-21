@@ -9,7 +9,7 @@
         :root { color-scheme: light; --ink:#261b16; --wine:#6e231f; --cream:#faf5eb; --line:#dfd4c3; --green:#496b44; }
         * { box-sizing:border-box; } body { margin:0; font-family:Inter,system-ui,sans-serif; color:var(--ink); background:#f4eee3; }
         a { color:inherit; } header { position:sticky; top:0; z-index:5; display:flex; justify-content:space-between; align-items:center; gap:16px; padding:16px 4vw; color:white; background:#2a1915; box-shadow:0 8px 24px #261b1622; }
-        header strong { font-family:Georgia,serif; font-size:1.35rem; } header nav { display:flex; gap:12px; align-items:center; } header a { text-decoration:none; padding:9px 13px; border:1px solid #ffffff44; border-radius:999px; }
+        header strong { font-family:Georgia,serif; font-size:1.35rem; } header nav { display:flex; gap:12px; align-items:center; } header nav form { margin:0; } header a,header nav button { width:auto; text-decoration:none; padding:9px 13px; border:1px solid #ffffff44; border-radius:999px; color:white; background:transparent; }
         main { width:min(1460px,94vw); margin:28px auto 80px; } .flash { padding:14px 18px; margin-bottom:18px; background:#dfeeda; border:1px solid #a9c7a3; border-radius:14px; }
         .errors { padding:16px 20px; margin-bottom:18px; background:#f8d9d5; border:1px solid #d99b93; border-radius:14px; }
         .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-bottom:24px; } .stat { padding:20px; background:white; border-radius:16px; box-shadow:0 5px 18px #321b1110; }
@@ -31,7 +31,7 @@
 <body>
 <header>
     <strong>Вкусный узелёк · адміністрування</strong>
-    <nav><a href="{{ route('home-delikates.storefront') }}">Відкрити магазин</a><a href="{{ route('dashboard') }}">Craft Chronicles</a></nav>
+    <nav><a href="{{ route('home-delikates.storefront') }}">Відкрити магазин</a><form method="post" action="{{ route('home-delikates.admin.logout') }}">@csrf<button type="submit">Вийти</button></form></nav>
 </header>
 <main>
     @if (session('success')) <div class="flash">{{ session('success') }}</div> @endif

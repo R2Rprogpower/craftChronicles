@@ -4,19 +4,27 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
-use App\Models\User;
 use App\Modules\HomeDelikates\Models\B2bInquiry;
 use App\Modules\HomeDelikates\Models\Category;
 use App\Modules\HomeDelikates\Models\Order;
 use App\Modules\HomeDelikates\Models\Product;
 use App\Modules\HomeDelikates\Models\ProductVariant;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class HomeDelikatesFeatureTest extends TestCase
 {
     use RefreshDatabase;
+
+    private const ADMIN_PASSWORD = 'test-only-password';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config()->set('home-delikates.admin_username', 'prototype-admin');
+        config()->set('home-delikates.admin_password_hash', hash('sha256', self::ADMIN_PASSWORD));
+    }
 
     public function test_storefront_and_seeded_catalog_are_public_and_responsive(): void
     {
@@ -87,32 +95,40 @@ class HomeDelikatesFeatureTest extends TestCase
         ]);
     }
 
-    public function test_admin_area_requires_admin_role(): void
+    public function test_admin_area_uses_its_own_session_login(): void
     {
-        $this->get('/denisnch1/admin')->assertRedirect('/login');
+        $this->get('/denisnch1/admin')->assertRedirect('/denisnch1/admin/login');
+        $this->get('/denisnch1/admin/login')
+            ->assertOk()
+            ->assertSee('Адміністрування', false);
 
-        $regular = User::factory()->create();
-        $this->actingAs($regular)->get('/denisnch1/admin')->assertForbidden();
+        $this->post('/denisnch1/admin/login', [
+            'username' => 'prototype-admin',
+            'password' => 'wrong-password',
+        ])->assertSessionHasErrors('username');
 
-        $admin = $this->admin();
-        $this->actingAs($admin)->get('/denisnch1/admin')
+        $this->loginAsStoreAdmin();
+        $this->get('/denisnch1/admin')
             ->assertOk()
             ->assertSee('Адміністрування', false)
             ->assertSee('Домашня ковбаса', false);
+
+        $this->post('/denisnch1/admin/logout')->assertRedirect('/denisnch1/admin/login');
+        $this->get('/denisnch1/admin')->assertRedirect('/denisnch1/admin/login');
     }
 
     public function test_admin_can_create_category_attribute_and_product(): void
     {
-        $admin = $this->admin();
+        $this->loginAsStoreAdmin();
 
-        $this->actingAs($admin)->post('/denisnch1/admin/categories', [
+        $this->post('/denisnch1/admin/categories', [
             'name' => 'Новинки',
             'slug' => 'new-products',
             'sort_order' => 50,
             'is_active' => '1',
         ])->assertRedirect();
 
-        $this->actingAs($admin)->post('/denisnch1/admin/attributes', [
+        $this->post('/denisnch1/admin/attributes', [
             'name' => 'Формат',
             'slug' => 'format',
             'options' => "Нарізка\nЦілий шматок",
@@ -121,7 +137,7 @@ class HomeDelikatesFeatureTest extends TestCase
 
         $category = Category::query()->where('slug', 'new-products')->firstOrFail();
 
-        $this->actingAs($admin)->post('/denisnch1/admin/products', [
+        $this->post('/denisnch1/admin/products', [
             'name' => 'Тестова шинка',
             'slug' => 'test-ham',
             'sku_base' => 'TEST-HAM',
@@ -152,7 +168,7 @@ class HomeDelikatesFeatureTest extends TestCase
 
     public function test_admin_can_update_order_and_b2b_statuses(): void
     {
-        $admin = $this->admin();
+        $this->loginAsStoreAdmin();
         $order = Order::query()->create([
             'public_id' => '11111111-1111-4111-8111-111111111111',
             'customer_name' => 'Клієнт', 'phone' => '+380500000000', 'city' => 'Київ',
@@ -162,10 +178,10 @@ class HomeDelikatesFeatureTest extends TestCase
             'company' => 'Компанія', 'contact_name' => 'Контакт', 'phone' => '+380500000000', 'city' => 'Київ',
         ]);
 
-        $this->actingAs($admin)->patch("/denisnch1/admin/orders/{$order->id}", [
+        $this->patch("/denisnch1/admin/orders/{$order->id}", [
             'status' => 'confirmed', 'payment_status' => 'pending',
         ])->assertRedirect();
-        $this->actingAs($admin)->patch("/denisnch1/admin/inquiries/{$inquiry->id}", [
+        $this->patch("/denisnch1/admin/inquiries/{$inquiry->id}", [
             'status' => 'contacted',
         ])->assertRedirect();
 
@@ -173,12 +189,11 @@ class HomeDelikatesFeatureTest extends TestCase
         $this->assertDatabaseHas('hd_b2b_inquiries', ['id' => $inquiry->id, 'status' => 'contacted']);
     }
 
-    private function admin(): User
+    private function loginAsStoreAdmin(): void
     {
-        $role = Role::query()->firstOrCreate(['name' => 'admin', 'guard_name' => 'web']);
-        $admin = User::factory()->create();
-        $admin->assignRole($role);
-
-        return $admin;
+        $this->post('/denisnch1/admin/login', [
+            'username' => 'prototype-admin',
+            'password' => self::ADMIN_PASSWORD,
+        ])->assertRedirect('/denisnch1/admin');
     }
 }
