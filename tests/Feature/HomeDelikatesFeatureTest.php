@@ -10,6 +10,8 @@ use App\Modules\HomeDelikates\Models\Order;
 use App\Modules\HomeDelikates\Models\Product;
 use App\Modules\HomeDelikates\Models\ProductVariant;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class HomeDelikatesFeatureTest extends TestCase
@@ -119,6 +121,7 @@ class HomeDelikatesFeatureTest extends TestCase
 
     public function test_admin_can_create_category_attribute_and_product(): void
     {
+        Storage::fake('public');
         $this->loginAsStoreAdmin();
 
         $this->post('/denisnch1/admin/categories', [
@@ -157,11 +160,47 @@ class HomeDelikatesFeatureTest extends TestCase
             'variant_price' => ['320.50'],
             'variant_wholesale_price' => ['280.00'],
             'variant_stock' => [12],
+            'image' => UploadedFile::fake()->create('test-ham.jpg', 12, 'image/jpeg'),
+            'image_alt' => 'Тестова шинка на дошці',
         ])->assertRedirect();
 
-        $product = Product::query()->where('slug', 'test-ham')->with('variants')->firstOrFail();
+        $product = Product::query()->where('slug', 'test-ham')->with(['variants', 'images'])->firstOrFail();
         $this->assertTrue($product->is_active);
         $this->assertSame(32050, $product->variants->first()->retail_price_minor);
+        $image = $product->images->firstOrFail();
+        Storage::disk('public')->assertExists($image->path);
+        $this->assertSame('Тестова шинка на дошці', $image->alt_text);
+        $catalog = $this->getJson('/denisnch1/api/catalog?search=Тестова шинка')
+            ->assertOk()
+            ->assertJsonPath('products.0.images.0.url', route('home-delikates.product-images.show', $image));
+        $this->get($catalog->json('products.0.images.0.url'))->assertOk();
+
+        $this->patch("/denisnch1/admin/products/{$product->id}", [
+            'name' => 'Тестова шинка',
+            'slug' => 'test-ham',
+            'sku_base' => 'TEST-HAM',
+            'category_id' => $category->id,
+            'is_active' => '1',
+            'variant_label' => ['500 г'],
+            'variant_sku' => ['TEST-HAM-500'],
+            'variant_weight' => [500],
+            'variant_price' => ['320.50'],
+            'variant_wholesale_price' => ['280.00'],
+            'variant_stock' => [12],
+            'image' => UploadedFile::fake()->create('updated-ham.webp', 10, 'image/webp'),
+            'image_alt' => 'Оновлене фото шинки',
+        ])->assertRedirect();
+
+        $product->refresh()->load('images');
+        $this->assertCount(2, $product->images);
+        $updatedImage = $product->images->firstWhere('is_primary', true);
+        $this->assertNotNull($updatedImage);
+        $this->assertSame('Оновлене фото шинки', $updatedImage->alt_text);
+        Storage::disk('public')->assertExists($updatedImage->path);
+        $this->getJson('/denisnch1/api/catalog?search=Тестова шинка')
+            ->assertOk()
+            ->assertJsonPath('products.0.images.0.url', route('home-delikates.product-images.show', $updatedImage))
+            ->assertJsonPath('products.0.images.0.alt_text', 'Оновлене фото шинки');
         $this->assertDatabaseHas('hd_attributes', ['slug' => 'format', 'is_filterable' => true]);
         $this->assertDatabaseCount('hd_attribute_options', 13);
     }

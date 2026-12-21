@@ -10,21 +10,37 @@ use App\Modules\HomeDelikates\Models\B2bInquiry;
 use App\Modules\HomeDelikates\Models\Category;
 use App\Modules\HomeDelikates\Models\Order;
 use App\Modules\HomeDelikates\Models\Product;
+use App\Modules\HomeDelikates\Models\ProductImage;
 use App\Modules\HomeDelikates\Models\ProductVariant;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class StorefrontController extends Controller
 {
     public function index(): View
     {
         return view('home-delikates.storefront');
+    }
+
+    public function image(ProductImage $image): StreamedResponse
+    {
+        /** @var FilesystemAdapter $disk */
+        $disk = Storage::disk('public');
+        abort_unless($disk->exists($image->path), Response::HTTP_NOT_FOUND);
+
+        return $disk->response($image->path, null, [
+            'Cache-Control' => 'public, max-age=86400',
+            'Content-Disposition' => 'inline',
+        ]);
     }
 
     public function catalog(Request $request): JsonResponse
@@ -42,7 +58,11 @@ class StorefrontController extends Controller
             ->with([
                 'category:id,name,slug',
                 'variants' => fn ($query) => $query->where('is_active', true),
-                'images:id,product_id,path,alt_text,is_primary,sort_order',
+                'images' => fn ($query) => $query
+                    ->select(['id', 'product_id', 'path', 'alt_text', 'is_primary', 'sort_order'])
+                    ->orderByDesc('is_primary')
+                    ->orderBy('sort_order')
+                    ->orderByDesc('id'),
                 'attributeOptions:id,attribute_id,name,slug',
             ]);
 
@@ -186,7 +206,7 @@ class StorefrontController extends Controller
             'variants' => $product->variants,
             'images' => $product->images->map(fn ($image) => [
                 'id' => $image->id,
-                'url' => asset('storage/'.$image->path),
+                'url' => route('home-delikates.product-images.show', $image),
                 'alt_text' => $image->alt_text ?: $product->name,
             ]),
             'options' => $product->attributeOptions,

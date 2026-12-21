@@ -199,6 +199,16 @@ fi
 
 # ─── Determine colors ──────────────────────────────────────────────────────────
 ACTIVE=$(cat "$STATE_FILE" 2>/dev/null || echo "green")   # green = nothing running yet
+APP_PUBLIC_STORAGE_DIR="${APP_PUBLIC_STORAGE_DIR:-$BASE_DIR/shared/storage/app/public}"
+mkdir -p "$APP_PUBLIC_STORAGE_DIR"
+
+# Older releases kept uploads inside each blue/green checkout. Preserve files
+# from the currently active release when introducing the shared storage mount.
+if [[ -d "$BASE_DIR/$ACTIVE/storage/app/public" ]]; then
+  cp -an "$BASE_DIR/$ACTIVE/storage/app/public/." "$APP_PUBLIC_STORAGE_DIR/"
+fi
+export APP_PUBLIC_STORAGE_DIR
+
 if [[ "$ACTIVE" == "blue" ]]; then
   NEW="green"; NEW_PORT=$PORT_GREEN; NEW_PGADMIN_PORT=$PORT_PGADMIN_GREEN; OLD_PORT=$PORT_BLUE
 else

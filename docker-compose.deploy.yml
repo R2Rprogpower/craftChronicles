@@ -6,6 +6,7 @@ services:
     user: "${APP_UID:-1000}:${APP_GID:-1000}"
     volumes:
       - ./:/var/www/html
+      - ${APP_PUBLIC_STORAGE_DIR:-./storage/app/public}:/var/www/html/storage/app/public
     environment:
       APP_ENV: production
       PHP_MEMORY_LIMIT: 512M
@@ -24,6 +25,7 @@ services:
     user: "${APP_UID:-1000}:${APP_GID:-1000}"
     volumes:
       - ./:/var/www/html
+      - ${APP_PUBLIC_STORAGE_DIR:-./storage/app/public}:/var/www/html/storage/app/public
     environment:
       APP_ENV: production
       PHP_MEMORY_LIMIT: 512M

@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('denisnch1')->name('home-delikates.')->group(function (): void {
     Route::get('/', [StorefrontController::class, 'index'])->name('storefront');
+    Route::get('/images/{image}', [StorefrontController::class, 'image'])->name('product-images.show');
     Route::get('/api/catalog', [StorefrontController::class, 'catalog'])->name('catalog');
     Route::post('/api/orders', [StorefrontController::class, 'order'])->middleware('throttle:10,1')->name('orders.store');
     Route::post('/api/b2b', [StorefrontController::class, 'b2b'])->middleware('throttle:5,1')->name('b2b.store');

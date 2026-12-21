@@ -17,6 +17,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class AdminController extends Controller
 {
@@ -210,6 +211,11 @@ class AdminController extends Controller
 
             if ($request->hasFile('image')) {
                 $path = $request->file('image')->store('home-delikates/products', 'public');
+                if (! is_string($path) || $path === '') {
+                    throw ValidationException::withMessages([
+                        'image' => 'Не вдалося зберегти фото. Спробуйте ще раз або зверніться до адміністратора.',
+                    ]);
+                }
                 $product->images()->update(['is_primary' => false]);
                 $product->images()->create(['path' => $path, 'alt_text' => $request->input('image_alt') ?: $product->name, 'is_primary' => true]);
             }

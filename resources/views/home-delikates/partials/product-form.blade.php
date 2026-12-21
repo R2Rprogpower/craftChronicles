@@ -17,7 +17,14 @@
         <label>Склад<textarea name="composition">{{ $product?->composition }}</textarea></label>
         <label>Зберігання<input name="storage_conditions" value="{{ $product?->storage_conditions }}"></label>
         <label>Термін придатності<input name="shelf_life" value="{{ $product?->shelf_life }}"></label>
-        <label>Фото<input type="file" name="image" accept="image/jpeg,image/png,image/webp"><input name="image_alt" placeholder="Alt-текст"></label>
+        <label>Фото
+            @if($editing && $product->images->isNotEmpty())
+                <img src="{{ route('home-delikates.product-images.show', $product->images->sortByDesc('is_primary')->first()) }}" alt="{{ $product->images->sortByDesc('is_primary')->first()->alt_text ?: $product->name }}" style="width:100%;max-height:180px;object-fit:cover;border-radius:10px">
+                <small>Нове фото замінить основне.</small>
+            @endif
+            <input type="file" name="image" accept="image/jpeg,image/png,image/webp">
+            <input name="image_alt" placeholder="Alt-текст">
+        </label>
     </div>
     <div class="option-groups">@foreach($attributes as $attribute)<div class="option-group"><strong>{{ $attribute->name }}</strong>@foreach($attribute->options as $option)<label><input type="checkbox" name="attribute_options[]" value="{{ $option->id }}" @checked(in_array($option->id, $selectedOptions, true))> {{ $option->name }}</label>@endforeach</div>@endforeach</div>
     <h3>Варіанти ваги / упаковки</h3>
