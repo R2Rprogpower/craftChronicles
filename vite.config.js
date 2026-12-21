@@ -13,6 +13,8 @@ export default defineConfig({
                 'resources/js/app.js',
                 'resources/js/brand-platform/main.jsx',
                 'resources/js/flappy-bird/main.jsx',
+                'resources/js/home-delikates/main.jsx',
+                'resources/css/home-delikates.css',
             ],
             refresh: true,
         }),

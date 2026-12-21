@@ -32,6 +32,7 @@ require base_path('app/Modules/Goals2027/web.php');
 require base_path('app/Modules/GratitudeVariants/web.php');
 require base_path('app/Modules/NewsFeed/web.php');
 require base_path('app/Modules/FamilyChronicles/web.php');
+require base_path('app/Modules/HomeDelikates/web.php');
 
 Route::middleware('guest')->group(function (): void {
     Route::view('/login', 'auth-login')->name('login');
