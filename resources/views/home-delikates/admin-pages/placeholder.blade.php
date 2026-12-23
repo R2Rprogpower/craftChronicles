@@ -1,0 +1,1 @@
+<section class="panel empty"><strong>{{ $title }}</strong><p>{{ $description }}</p><p>Розділ уже має окремий маршрут і місце в навігації; бізнес-функції будуть додані наступним інкрементом.</p></section>

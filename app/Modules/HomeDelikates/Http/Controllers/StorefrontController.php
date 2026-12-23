@@ -7,11 +7,13 @@ namespace App\Modules\HomeDelikates\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Modules\HomeDelikates\Models\Attribute;
 use App\Modules\HomeDelikates\Models\B2bInquiry;
+use App\Modules\HomeDelikates\Models\CallbackRequest;
 use App\Modules\HomeDelikates\Models\Category;
 use App\Modules\HomeDelikates\Models\Order;
 use App\Modules\HomeDelikates\Models\Product;
 use App\Modules\HomeDelikates\Models\ProductImage;
 use App\Modules\HomeDelikates\Models\ProductVariant;
+use App\Modules\HomeDelikates\Services\NotificationOutboxService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Filesystem\FilesystemAdapter;
@@ -26,6 +28,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class StorefrontController extends Controller
 {
+    public function __construct(private readonly NotificationOutboxService $notificationOutbox) {}
+
     public function index(): View
     {
         return view('home-delikates.storefront');
@@ -112,6 +116,8 @@ class StorefrontController extends Controller
             'customer_name' => ['required', 'string', 'max:140'],
             'phone' => ['required', 'string', 'max:40'],
             'email' => ['nullable', 'email', 'max:180'],
+            'communication_channel' => ['required', Rule::in(['telegram', 'whatsapp', 'viber', 'sms', 'email'])],
+            'communication_recipient' => ['required', 'string', 'max:180'],
             'city' => ['required', 'string', 'max:140'],
             'warehouse' => ['required', 'string', 'max:240'],
             'comment' => ['nullable', 'string', 'max:2000'],
@@ -119,6 +125,10 @@ class StorefrontController extends Controller
             'items.*.variant_id' => ['required', 'integer', 'distinct', 'exists:hd_product_variants,id'],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:100'],
         ]);
+
+        if ($validated['communication_channel'] === 'email' && filter_var($validated['communication_recipient'], FILTER_VALIDATE_EMAIL) === false) {
+            abort(Response::HTTP_UNPROCESSABLE_ENTITY, 'Для email-сповіщень укажіть коректну email-адресу.');
+        }
 
         /** @var list<array{variant_id: int, quantity: int}> $items */
         $items = $validated['items'];
@@ -143,6 +153,9 @@ class StorefrontController extends Controller
                 'customer_name' => $validated['customer_name'],
                 'phone' => $validated['phone'],
                 'email' => $validated['email'] ?? null,
+                'communication_channel' => $validated['communication_channel'],
+                'communication_recipient' => $validated['communication_recipient'],
+                'communication_fallback' => $validated['communication_channel'] === 'sms' ? null : 'sms',
                 'city' => $validated['city'],
                 'warehouse' => $validated['warehouse'],
                 'comment' => $validated['comment'] ?? null,
@@ -161,6 +174,8 @@ class StorefrontController extends Controller
                     'line_total_minor' => $variant->retail_price_minor * $item['quantity'],
                 ]);
             }
+
+            $this->notificationOutbox->orderCreated($order);
 
             return $order;
         });
@@ -186,6 +201,38 @@ class StorefrontController extends Controller
         B2bInquiry::query()->create($validated);
 
         return response()->json(['message' => 'Дякуємо! Менеджер зв’яжеться з вами щодо співпраці.'], Response::HTTP_CREATED);
+    }
+
+    public function callbackRequest(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:140'],
+            'wants_call' => ['required', 'boolean'],
+            'callback_phone' => ['nullable', 'string', 'max:40', Rule::requiredIf($request->boolean('wants_call'))],
+            'communication_channel' => ['required', Rule::in(['telegram', 'whatsapp', 'viber', 'sms', 'email'])],
+            'communication_recipient' => ['required', 'string', 'max:180'],
+        ]);
+
+        if ($validated['communication_channel'] === 'email' && filter_var($validated['communication_recipient'], FILTER_VALIDATE_EMAIL) === false) {
+            abort(Response::HTTP_UNPROCESSABLE_ENTITY, 'Для зв’язку email укажіть коректну email-адресу.');
+        }
+
+        $callback = DB::transaction(function () use ($validated): CallbackRequest {
+            $callback = CallbackRequest::query()->create([
+                ...$validated,
+                'public_id' => (string) Str::uuid(),
+            ]);
+            $this->notificationOutbox->callbackCreated($callback);
+
+            return $callback;
+        });
+
+        return response()->json([
+            'message' => $callback->wants_call
+                ? 'Дякуємо! Ми передзвонимо вам.'
+                : 'Дякуємо! Ми зв’яжемося з вами обраним способом.',
+            'request' => ['public_id' => $callback->public_id],
+        ], Response::HTTP_CREATED);
     }
 
     /** @return array<string, mixed> */

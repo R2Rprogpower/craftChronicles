@@ -1,0 +1,1 @@
+<section class="panel"><div class="panel-header"><h2>{{ $product?'Редагування':'Створення' }}</h2><a class="button secondary" href="{{ route('home-delikates.admin.products.index') }}">← До товарів</a></div>@include('home-delikates.partials.product-form',['product'=>$product,'formId'=>$product?'product-'.$product->id:'new-product'])</section>

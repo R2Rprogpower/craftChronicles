@@ -1,0 +1,90 @@
+.form-grid select {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: white;
+}
+
+.channel-note {
+    padding: 11px 13px;
+    border-radius: 10px;
+    background: #f5ecdd;
+    color: var(--muted);
+    font-size: .75rem;
+    line-height: 1.5;
+}
+
+.callback-check {
+    display: flex !important;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #fbf7ef;
+}
+
+.callback-check input {
+    width: auto;
+    margin-top: 3px;
+}
+
+.callback-check span {
+    display: grid;
+    gap: 3px;
+}
+
+.callback-check small {
+    color: var(--muted);
+    font-weight: 500;
+}
+
+.callback-fab {
+    position: fixed;
+    right: 22px;
+    bottom: 22px;
+    z-index: 45;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 14px 18px;
+    border: 1px solid #f6d49b;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #8e352c, #5d1d18 58%, #b26d36);
+    color: #fff8e8;
+    font-weight: 800;
+    box-shadow: 0 15px 40px #3d120c66, 0 0 0 4px #fff8;
+    animation: callback-glow 2.8s ease-in-out infinite;
+}
+
+.callback-fab span {
+    display: grid;
+    place-items: center;
+    width: 27px;
+    height: 27px;
+    border-radius: 50%;
+    background: #f3ce8b;
+    color: #4c1814;
+}
+
+@keyframes callback-glow {
+    50% { box-shadow: 0 18px 48px #3d120c77, 0 0 0 8px #c8954d22; }
+}
+
+@media (max-width: 720px) {
+    .callback-fab {
+        right: 12px;
+        bottom: 12px;
+        padding: 12px 14px;
+    }
+
+    .callback-fab span {
+        width: 24px;
+        height: 24px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .callback-fab { animation: none; }
+}

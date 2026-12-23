@@ -8,7 +8,10 @@ use App\Http\Controllers\Controller;
 use App\Modules\HomeDelikates\Models\Attribute;
 use App\Modules\HomeDelikates\Models\AttributeOption;
 use App\Modules\HomeDelikates\Models\B2bInquiry;
+use App\Modules\HomeDelikates\Models\CallbackRequest;
 use App\Modules\HomeDelikates\Models\Category;
+use App\Modules\HomeDelikates\Models\NotificationChannel;
+use App\Modules\HomeDelikates\Models\NotificationOutbox;
 use App\Modules\HomeDelikates\Models\Order;
 use App\Modules\HomeDelikates\Models\Product;
 use Illuminate\Contracts\View\View;
@@ -23,13 +26,130 @@ class AdminController extends Controller
 {
     public function index(): View
     {
-        return view('home-delikates.admin', [
-            'categories' => Category::query()->withCount('products')->orderBy('sort_order')->get(),
-            'attributes' => Attribute::query()->with('options')->orderBy('sort_order')->get(),
-            'products' => Product::query()->with(['category', 'variants', 'attributeOptions', 'images'])->orderBy('sort_order')->get(),
-            'orders' => Order::query()->with('items')->latest()->limit(50)->get(),
-            'inquiries' => B2bInquiry::query()->latest()->limit(50)->get(),
+        return $this->adminView('dashboard', 'Огляд', [
+            'stats' => [
+                'products' => Product::query()->count(),
+                'categories' => Category::query()->count(),
+                'orders' => Order::query()->count(),
+                'pendingNotifications' => NotificationOutbox::query()->where('status', 'pending')->count(),
+                'callbacks' => CallbackRequest::query()->where('status', 'new')->count(),
+            ],
+            'orders' => Order::query()->with('items')->latest()->limit(8)->get(),
+            'notifications' => NotificationOutbox::query()->latest()->limit(8)->get(),
         ]);
+    }
+
+    public function categories(): View
+    {
+        return $this->adminView('categories', 'Категорії', [
+            'categories' => Category::query()->withCount('products')->orderBy('sort_order')->get(),
+        ]);
+    }
+
+    public function attributes(): View
+    {
+        return $this->adminView('attributes', 'Атрибути', [
+            'attributes' => Attribute::query()->with('options')->orderBy('sort_order')->get(),
+        ]);
+    }
+
+    public function products(): View
+    {
+        return $this->adminView('products', 'Товари', [
+            'products' => Product::query()->with(['category', 'variants', 'images'])->orderBy('sort_order')->get(),
+        ]);
+    }
+
+    public function createProduct(): View
+    {
+        return $this->productFormView(null, 'Новий товар');
+    }
+
+    public function editProduct(Product $product): View
+    {
+        $product->load(['variants', 'attributeOptions', 'images']);
+
+        return $this->productFormView($product, 'Редагування товару');
+    }
+
+    public function orders(): View
+    {
+        return $this->adminView('orders', 'Замовлення', [
+            'orders' => Order::query()->with('items')->latest()->paginate(30)->withQueryString(),
+        ]);
+    }
+
+    public function showOrder(Order $order): View
+    {
+        $order->load(['items', 'notifications']);
+
+        return $this->adminView('order', 'Замовлення '.substr($order->public_id, 0, 8), compact('order'));
+    }
+
+    public function inquiries(): View
+    {
+        return $this->adminView('inquiries', 'B2B-заявки', [
+            'inquiries' => B2bInquiry::query()->latest()->paginate(30)->withQueryString(),
+        ]);
+    }
+
+    public function callbacks(): View
+    {
+        return $this->adminView('callbacks', 'Прохання передзвонити', [
+            'callbacks' => CallbackRequest::query()->latest()->paginate(30)->withQueryString(),
+        ]);
+    }
+
+    public function notifications(): View
+    {
+        return $this->adminView('notifications', 'Сповіщення', [
+            'notifications' => NotificationOutbox::query()->with('order')->latest()->paginate(40)->withQueryString(),
+        ]);
+    }
+
+    public function integrations(): View
+    {
+        return $this->adminView('integrations', 'Інтеграції', [
+            'channels' => NotificationChannel::query()->orderBy('audience')->orderBy('display_name')->get(),
+            'secretConfigured' => [
+                'telegram_admin' => filled(config('home-delikates.notifications.telegram_bot_token')),
+                'telegram_customer' => filled(config('home-delikates.notifications.telegram_bot_token')),
+                'sms_customer' => filled(config('home-delikates.notifications.sms_api_token')),
+                'whatsapp_customer' => filled(config('home-delikates.notifications.whatsapp_api_token')),
+                'viber_customer' => filled(config('home-delikates.notifications.viber_api_token')),
+                'email_customer' => filled(config('mail.default')),
+            ],
+        ]);
+    }
+
+    public function inventory(): View
+    {
+        return $this->adminView('placeholder', 'Залишки', ['description' => 'Тут буде облік вагових залишків, резервів і ручних коригувань.']);
+    }
+
+    public function customers(): View
+    {
+        return $this->adminView('placeholder', 'Клієнти', ['description' => 'Тут будуть контакти, канали зв’язку, історія замовлень і обмеження після неотриманої посилки.']);
+    }
+
+    public function claims(): View
+    {
+        return $this->adminView('placeholder', 'Претензії', ['description' => 'Тут буде черга звернень, фото, повернення коштів і заміни товару.']);
+    }
+
+    public function team(): View
+    {
+        return $this->adminView('placeholder', 'Команда та ролі', ['description' => 'Тут будуть облікові записи owner/manager і матриця дозволів.']);
+    }
+
+    public function settings(): View
+    {
+        return $this->adminView('placeholder', 'Налаштування', ['description' => 'Тут будуть календар, правила пакування, контент і feature flags магазину.']);
+    }
+
+    public function audit(): View
+    {
+        return $this->adminView('placeholder', 'Аудит', ['description' => 'Тут буде журнал змін замовлень, залишків, інтеграцій і дій адміністраторів.']);
     }
 
     public function storeCategory(Request $request): RedirectResponse
@@ -138,6 +258,38 @@ class AdminController extends Controller
         return back()->with('success', 'Статус B2B-заявки оновлено.');
     }
 
+    public function updateCallback(Request $request, CallbackRequest $callbackRequest): RedirectResponse
+    {
+        $callbackRequest->update($request->validate([
+            'status' => ['required', Rule::in(['new', 'in_progress', 'completed', 'cancelled'])],
+        ]));
+
+        return back()->with('success', 'Статус звернення оновлено.');
+    }
+
+    public function updateNotificationChannel(Request $request, NotificationChannel $notificationChannel): RedirectResponse
+    {
+        $data = $request->validate([
+            'public_identifier' => ['nullable', 'string', 'max:180'],
+            'destination_id' => ['nullable', 'string', 'max:180'],
+            'event_types' => ['nullable', 'array'],
+            'event_types.*' => ['string', Rule::in([
+                'order.created', 'order.attention_required', 'order.customer_unreachable',
+                'callback.created',
+                'payment.failed', 'payment.expiring', 'notification.failed',
+                'claim.created', 'integration.manual_action_required',
+            ])],
+        ]);
+
+        $notificationChannel->update([
+            ...$data,
+            'enabled' => $request->boolean('enabled'),
+            'event_types' => array_values($data['event_types'] ?? []),
+        ]);
+
+        return back()->with('success', 'Налаштування каналу збережено.');
+    }
+
     /** @return array<string, mixed> */
     private function productData(Request $request, ?Product $product = null): array
     {
@@ -231,5 +383,20 @@ class AdminController extends Controller
             ->unique()
             ->values()
             ->all();
+    }
+
+    /** @param array<string, mixed> $data */
+    private function adminView(string $section, string $title, array $data = []): View
+    {
+        return view('home-delikates.admin', [...$data, 'section' => $section, 'title' => $title]);
+    }
+
+    private function productFormView(?Product $product, string $title): View
+    {
+        return $this->adminView('product-form', $title, [
+            'product' => $product,
+            'categories' => Category::query()->orderBy('sort_order')->get(),
+            'attributes' => Attribute::query()->with('options')->orderBy('sort_order')->get(),
+        ]);
     }
 }
