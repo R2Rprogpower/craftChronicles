@@ -1,4 +1,5 @@
 import { ENEMY_ARCHETYPES, GAME_HEIGHT, GAME_WIDTH, WALL } from './config.js';
+import { bossEncounter } from './bosses.js';
 import { difficultyForFloor } from './difficulty.js';
 import { createRng, floorSeed } from './rng.js';
 
@@ -41,8 +42,27 @@ export function generateFloor(runSeed, floor) {
         .filter((point) => distance(point, playerSpawn) >= 190)
         .filter((point) => obstacles.every((obstacle) => !pointInsideObstacle(point, obstacle)))
         .sort(() => rng.next() - 0.5);
+    const encounter = bossEncounter(floor, [
+        { x: GAME_WIDTH / 2, y: 165 },
+        { x: 180, y: 180 },
+        { x: GAME_WIDTH - 180, y: 180 },
+    ]);
+    if (encounter) {
+        return {
+            seed,
+            floor,
+            difficulty,
+            obstacles: [],
+            enemies: encounter.enemies,
+            boss: encounter.boss,
+            playerSpawn,
+            exit,
+            spentBudget: 0,
+        };
+    }
     const unlocked = Object.entries(ENEMY_ARCHETYPES)
         .filter(([, type]) => type.unlock <= floor)
+        .filter(([key]) => key !== 'kuzub')
         .filter(([key]) => key !== 'chairman' || rng.next() < difficulty.eliteChance);
 
     let budget = difficulty.budget;
@@ -69,6 +89,7 @@ export function generateFloor(runSeed, floor) {
         difficulty,
         obstacles,
         enemies,
+        boss: null,
         playerSpawn,
         exit,
         spentBudget: enemies.reduce((sum, enemy) => sum + ENEMY_ARCHETYPES[enemy.type].cost, 0),

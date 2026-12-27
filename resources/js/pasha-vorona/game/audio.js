@@ -1,8 +1,8 @@
-export function createAudioEngine({ enabled = true } = {}) {
+export function createAudioEngine({ enabled = true, playlist = [], onTrackChange = () => {} } = {}) {
     let context = null;
     let muted = !enabled;
-    let beatTimer = null;
-    let beatStep = 0;
+    let trackIndex = 0;
+    let music = null;
 
     function ensureContext() {
         if (!context) {
@@ -53,33 +53,56 @@ export function createAudioEngine({ enabled = true } = {}) {
         effects[name]?.();
     }
 
-    function startMusic() {
-        if (beatTimer || muted) return;
-        ensureContext();
-        const notes = [110, 110, 165, 147, 110, 220, 165, 196];
-        beatTimer = window.setInterval(() => {
-            if (!muted) tone(notes[beatStep % notes.length], 0.1, 0.018, 'square', 0);
-            beatStep += 1;
-        }, 260);
+    function selectTrack(index) {
+        if (!playlist.length) return;
+        trackIndex = (index + playlist.length) % playlist.length;
+        if (!music) {
+            music = new Audio();
+            music.preload = 'metadata';
+            music.volume = 0.36;
+            music.addEventListener('ended', () => {
+                selectTrack(trackIndex + 1);
+                playMusic();
+            });
+        }
+        music.src = playlist[trackIndex].src;
+        onTrackChange(playlist[trackIndex]);
     }
 
-    function stopMusic() {
-        if (beatTimer) window.clearInterval(beatTimer);
-        beatTimer = null;
+    function playMusic() {
+        if (muted || !playlist.length) return;
+        if (!music?.src) selectTrack(trackIndex);
+        music?.play().catch(() => {});
     }
+
+    function pauseMusic() {
+        music?.pause();
+    }
+
+    selectTrack(0);
 
     return {
         unlock() {
             ensureContext();
-            startMusic();
+            playMusic();
         },
         effect,
         setEnabled(value) {
             muted = !value;
-            if (muted) stopMusic(); else startMusic();
+            if (muted) pauseMusic(); else playMusic();
+        },
+        nextTrack() {
+            if (!playlist.length) return;
+            selectTrack(trackIndex + 1);
+            playMusic();
         },
         destroy() {
-            stopMusic();
+            pauseMusic();
+            if (music) {
+                music.removeAttribute('src');
+                music.load();
+            }
+            music = null;
             context?.close();
             context = null;
         },

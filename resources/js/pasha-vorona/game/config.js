@@ -3,9 +3,9 @@ export const GAME_HEIGHT = 540;
 export const WALL = 34;
 
 export const ATTACKS = Object.freeze({
-    q: { name: 'Джеб', damage: 16, range: 62, arc: 0.72, cooldown: 0.2, stamina: 0, knockback: 28, stun: 0.18 },
-    w: { name: 'Хук', damage: 28, range: 72, arc: 1.65, cooldown: 0.58, stamina: 18, knockback: 54, stun: 0.42 },
-    e: { name: 'Апперкот', damage: 42, range: 66, arc: 0.58, cooldown: 1.05, stamina: 30, knockback: 76, stun: 1.05 },
+    q: { name: 'Джеб', damage: 16, range: 72, arc: 1.1, cooldown: 0.2, stamina: 0, knockback: 28, stun: 0.18 },
+    w: { name: 'Хук', damage: 28, range: 82, arc: 1.9, cooldown: 0.58, stamina: 18, knockback: 54, stun: 0.42 },
+    e: { name: 'Апперкот', damage: 42, range: 76, arc: 0.95, cooldown: 1.05, stamina: 30, knockback: 76, stun: 1.05 },
 });
 
 export const ENEMY_ARCHETYPES = Object.freeze({
@@ -32,6 +32,10 @@ export const ENEMY_ARCHETYPES = Object.freeze({
     chairman: {
         name: 'Председатель подъезда', cost: 6, hp: 158, speed: 76, damage: 26, range: 72,
         windup: 0.65, recovery: 0.82, color: [218, 62, 110], unlock: 7, elite: true,
+    },
+    kuzub: {
+        name: 'КУЗУБ', cost: 0, hp: 420, speed: 62, damage: 28, range: 78,
+        windup: 0.82, recovery: 0.92, color: [151, 39, 62], unlock: 5, boss: true,
     },
 });
 
