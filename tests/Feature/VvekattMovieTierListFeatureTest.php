@@ -33,47 +33,71 @@ class VvekattMovieTierListFeatureTest extends TestCase
         $this->assertSame([], $tierList->payload['movies']);
     }
 
-    public function test_first_browser_claims_editor_access_once_and_is_remembered(): void
+    public function test_editor_account_can_be_registered_and_is_remembered(): void
     {
-        $claim = $this->postJson('/vvekatt-movies/editor/claim', [
-            'login' => 'random-owner',
-            'password' => 'random-secret-2026',
+        $register = $this->postJson('/vvekatt-movies/editor/register', [
+            'login' => 'editor_random_owner',
+            'password' => 'Strong!Random!Secret!2026',
         ]);
 
-        $claim->assertOk()
+        $register->assertOk()
             ->assertCookie(VvekattMovieTierListEditorAccess::COOKIE)
-            ->assertJsonPath('message', 'Доступ сохранён в этом браузере.');
+            ->assertJsonPath('message', 'Учётная запись создана.');
 
         $editor = VvekattMovieEditor::query()->firstOrFail();
-        $this->assertTrue(Hash::check('random-owner', $editor->login_hash));
-        $this->assertTrue(Hash::check('random-secret-2026', $editor->password_hash));
-        $this->assertNotSame('random-secret-2026', $editor->password_hash);
+        $this->assertTrue(Hash::check('editor_random_owner', $editor->login_hash));
+        $this->assertTrue(Hash::check('Strong!Random!Secret!2026', $editor->password_hash));
+        $this->assertNotSame('Strong!Random!Secret!2026', $editor->password_hash);
 
-        $token = $claim->getCookie(VvekattMovieTierListEditorAccess::COOKIE)?->getValue();
+        $token = $register->getCookie(VvekattMovieTierListEditorAccess::COOKIE)?->getValue();
         $this->assertNotNull($token);
 
         $this->withCookie(VvekattMovieTierListEditorAccess::COOKIE, $token)
             ->get('/vvekatt-movies')
             ->assertOk()
+            ->assertCookie(VvekattMovieTierListEditorAccess::COOKIE)
             ->assertSee('const CAN_EDIT=true', false)
             ->assertSee('+ Добавить фильм', false);
 
-        $this->flushSession();
-        $this->defaultCookies = [];
-
-        $this->postJson('/vvekatt-movies/editor/claim', [
-            'login' => 'someone-else',
-            'password' => 'another-secret-2026',
+        $this->postJson('/vvekatt-movies/editor/register', [
+            'login' => 'another_editor_owner',
+            'password' => 'Another!Strong!Secret!2026',
         ])->assertConflict();
+    }
+
+    public function test_editor_can_log_in_again_from_another_browser(): void
+    {
+        $register = $this->registerEditor();
+        $oldToken = $register->getCookie(VvekattMovieTierListEditorAccess::COOKIE)?->getValue();
+        $this->assertNotNull($oldToken);
+
+        $this->postJson('/vvekatt-movies/editor/login', [
+            'login' => 'editor_random_owner',
+            'password' => 'wrong-password',
+        ])->assertUnprocessable()
+            ->assertJsonPath('message', 'Неверный логин или пароль.');
+
+        $login = $this->postJson('/vvekatt-movies/editor/login', [
+            'login' => 'editor_random_owner',
+            'password' => 'Strong!Random!Secret!2026',
+        ])->assertOk()
+            ->assertCookie(VvekattMovieTierListEditorAccess::COOKIE)
+            ->assertJsonPath('message', 'Вход выполнен.');
+
+        $newToken = $login->getCookie(VvekattMovieTierListEditorAccess::COOKIE)?->getValue();
+        $this->assertNotNull($newToken);
+        $this->assertNotSame($oldToken, $newToken);
+
+        $this->withCookie(VvekattMovieTierListEditorAccess::COOKIE, $newToken)
+            ->get('/vvekatt-movies')
+            ->assertOk()
+            ->assertSee('const CAN_EDIT=true', false);
     }
 
     public function test_only_claiming_browser_can_update_the_separate_list(): void
     {
-        $claim = $this->postJson('/vvekatt-movies/editor/claim', [
-            'login' => 'random-owner',
-            'password' => 'random-secret-2026',
-        ]);
-        $token = $claim->getCookie(VvekattMovieTierListEditorAccess::COOKIE)?->getValue();
+        $register = $this->registerEditor();
+        $token = $register->getCookie(VvekattMovieTierListEditorAccess::COOKIE)?->getValue();
         $this->assertNotNull($token);
 
         $this->get('/movies-tier-list')
@@ -96,10 +120,7 @@ class VvekattMovieTierListFeatureTest extends TestCase
     {
         config(['movie-tier-list.editor_ips' => ['198.51.100.25']]);
 
-        $this->postJson('/vvekatt-movies/editor/claim', [
-            'login' => 'first-owner',
-            'password' => 'first-secret-2026',
-        ])->assertOk();
+        $this->registerEditor()->assertOk();
 
         $this->assertDatabaseCount('vvekatt_movie_editors', 1);
 
@@ -111,9 +132,9 @@ class VvekattMovieTierListFeatureTest extends TestCase
 
         $this->assertDatabaseCount('vvekatt_movie_editors', 0);
 
-        $this->postJson('/vvekatt-movies/editor/claim', [
-            'login' => 'new-owner',
-            'password' => 'new-secret-2026',
+        $this->postJson('/vvekatt-movies/editor/register', [
+            'login' => 'new_editor_owner',
+            'password' => 'New!Strong!Secret!2026',
         ])->assertOk();
     }
 
@@ -124,6 +145,28 @@ class VvekattMovieTierListFeatureTest extends TestCase
         $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.8'])
             ->get('/vvekatt-movies/reset-editor')
             ->assertForbidden();
+    }
+
+    public function test_editor_can_log_out_without_deleting_the_account(): void
+    {
+        $register = $this->registerEditor();
+        $token = $register->getCookie(VvekattMovieTierListEditorAccess::COOKIE)?->getValue();
+        $this->assertNotNull($token);
+
+        $this->withCookie(VvekattMovieTierListEditorAccess::COOKIE, $token)
+            ->postJson('/vvekatt-movies/editor/logout')
+            ->assertOk()
+            ->assertCookieExpired(VvekattMovieTierListEditorAccess::COOKIE);
+
+        $this->assertDatabaseCount('vvekatt_movie_editors', 1);
+    }
+
+    private function registerEditor(): \Illuminate\Testing\TestResponse
+    {
+        return $this->postJson('/vvekatt-movies/editor/register', [
+            'login' => 'editor_random_owner',
+            'password' => 'Strong!Random!Secret!2026',
+        ]);
     }
 
     /** @return array<string, mixed> */

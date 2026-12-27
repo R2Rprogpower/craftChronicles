@@ -33,7 +33,7 @@ class VvekattMovieTierListEditorAccess
         return $editor !== null && hash_equals($editor->token_hash, hash('sha256', $token));
     }
 
-    public function claim(string $login, string $password): ?string
+    public function register(string $login, string $password): ?string
     {
         $token = Str::random(80);
         $editor = VvekattMovieEditor::query()->firstOrCreate(
@@ -48,12 +48,28 @@ class VvekattMovieTierListEditorAccess
         return $editor->wasRecentlyCreated ? $token : null;
     }
 
+    public function login(string $login, string $password): ?string
+    {
+        $editor = VvekattMovieEditor::query()->first();
+
+        if ($editor === null
+            || ! Hash::check($login, $editor->login_hash)
+            || ! Hash::check($password, $editor->password_hash)) {
+            return null;
+        }
+
+        $token = Str::random(80);
+        $editor->update(['token_hash' => hash('sha256', $token)]);
+
+        return $token;
+    }
+
     public function cookie(string $token): Cookie
     {
         return app(CookieJar::class)->make(
             self::COOKIE,
             $token,
-            60 * 24 * 365 * 5,
+            60 * 24 * 400,
             '/',
             null,
             true,

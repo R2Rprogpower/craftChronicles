@@ -18,9 +18,17 @@ Route::put('/movies-tier-list', [MovieTierListController::class, 'update'])
 Route::get('/vvekatt-movies', [VvekattMovieTierListController::class, 'show'])
     ->name('vvekatt-movies.show');
 
-Route::post('/vvekatt-movies/editor/claim', [VvekattMovieTierListController::class, 'claimEditor'])
+Route::post('/vvekatt-movies/editor/register', [VvekattMovieTierListController::class, 'registerEditor'])
     ->middleware('throttle:5,1')
-    ->name('vvekatt-movies.editor.claim');
+    ->name('vvekatt-movies.editor.register');
+
+Route::post('/vvekatt-movies/editor/login', [VvekattMovieTierListController::class, 'loginEditor'])
+    ->middleware('throttle:5,1')
+    ->name('vvekatt-movies.editor.login');
+
+Route::post('/vvekatt-movies/editor/logout', [VvekattMovieTierListController::class, 'logoutEditor'])
+    ->middleware('throttle:10,1')
+    ->name('vvekatt-movies.editor.logout');
 
 Route::get('/vvekatt-movies/reset-editor', [VvekattMovieTierListController::class, 'resetEditor'])
     ->middleware([EnsureMovieTierListEditorIp::class, 'throttle:5,1'])
