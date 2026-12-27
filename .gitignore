@@ -18,6 +18,7 @@
 /public/storage
 /storage/*.key
 /storage/pail
+/storage/test-results
 /vendor
 Homestead.json
 Homestead.yaml

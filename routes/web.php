@@ -17,6 +17,7 @@ Route::view('/askar_kz', 'askar-kz')->name('askar-kz');
 Route::view('/askar_kz_1', 'askar-kz-donate')->name('askar-kz-donate');
 Route::view('/baban', 'baban')->name('baban');
 Route::view('/flappy-bird', 'flappy-bird')->name('flappy-bird');
+Route::view('/pashavorona', 'pasha-vorona')->name('pasha-vorona');
 Route::get('/presentation/openclaw', function (Request $request) {
     $locale = OpenClawLocale::resolve($request->query('lang'));
     $view = $locale === 'uk' ? 'presentations.openclaw' : "presentations.openclaw-{$locale}";
