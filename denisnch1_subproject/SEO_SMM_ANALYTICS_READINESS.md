@@ -160,3 +160,11 @@ acceptance criteria и проверкой в тестовом аккаунте.
 - production bundle не содержит внешних analytics/ad scripts и реальных IDs;
 - магазин полностью работает при отсутствии любых analytics-переменных.
 
+## 8. Фактический статус перед standalone
+
+Реализованы отдельные URL, server metadata, canonical, Open Graph/Twitter,
+Product/Organization JSON-LD, sitemap/robots, редактируемые SEO title/description
+товара и категории, 301 history при изменении slug и гарантированный noindex для
+статуса заказа. Внешние analytics/ad scripts и IDs отсутствуют. Оптимизированный
+image pipeline (responsive WebP/AVIF) переносится в standalone build/deploy,
+поскольку он зависит от окончательного storage и web-server layout.

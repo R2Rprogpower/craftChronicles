@@ -18,6 +18,7 @@ use App\Modules\HomeDelikates\Models\Order;
 use App\Modules\HomeDelikates\Models\OrderEvent;
 use App\Modules\HomeDelikates\Models\Product;
 use App\Modules\HomeDelikates\Models\ProductVariant;
+use App\Modules\HomeDelikates\Models\SlugRedirect;
 use App\Modules\HomeDelikates\Services\OrderWorkflowService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -181,6 +182,8 @@ class AdminController extends Controller
             'name' => ['required', 'string', 'max:120'],
             'slug' => ['nullable', 'string', 'max:140', 'unique:hd_categories,slug'],
             'parent_id' => ['nullable', 'integer', 'exists:hd_categories,id'],
+            'meta_title' => ['nullable', 'string', 'max:180'],
+            'meta_description' => ['nullable', 'string', 'max:320'],
             'sort_order' => ['nullable', 'integer', 'min:0'],
             'is_active' => ['nullable', 'boolean'],
         ]);
@@ -195,9 +198,18 @@ class AdminController extends Controller
             'name' => ['required', 'string', 'max:120'],
             'slug' => ['required', 'string', 'max:140', Rule::unique('hd_categories', 'slug')->ignore($category->id)],
             'sort_order' => ['required', 'integer', 'min:0'],
+            'meta_title' => ['nullable', 'string', 'max:180'],
+            'meta_description' => ['nullable', 'string', 'max:320'],
             'is_active' => ['nullable', 'boolean'],
         ]);
+        $oldSlug = $category->slug;
         $category->update([...$data, 'is_active' => $request->boolean('is_active')]);
+        if ($oldSlug !== $category->slug) {
+            SlugRedirect::query()->updateOrCreate(
+                ['entity_type' => 'category', 'old_slug' => $oldSlug],
+                ['entity_id' => $category->id],
+            );
+        }
 
         return back()->with('success', 'Категорію оновлено.');
     }
@@ -249,7 +261,14 @@ class AdminController extends Controller
 
     public function updateProduct(Request $request, Product $product): RedirectResponse
     {
+        $oldSlug = $product->slug;
         $product->update($this->productData($request, $product));
+        if ($oldSlug !== $product->slug) {
+            SlugRedirect::query()->updateOrCreate(
+                ['entity_type' => 'product', 'old_slug' => $oldSlug],
+                ['entity_id' => $product->id],
+            );
+        }
         $this->syncProductDetails($request, $product);
 
         return back()->with('success', 'Товар оновлено.');
@@ -393,6 +412,8 @@ class AdminController extends Controller
             'category_id' => ['required', 'integer', 'exists:hd_categories,id'],
             'short_description' => ['nullable', 'string', 'max:300'],
             'description' => ['nullable', 'string', 'max:10000'],
+            'meta_title' => ['nullable', 'string', 'max:180'],
+            'meta_description' => ['nullable', 'string', 'max:320'],
             'composition' => ['nullable', 'string', 'max:3000'],
             'storage_conditions' => ['nullable', 'string', 'max:240'],
             'shelf_life' => ['nullable', 'string', 'max:120'],
@@ -428,6 +449,7 @@ class AdminController extends Controller
             'name' => $data['name'], 'slug' => ($data['slug'] ?? '') ?: Str::slug($data['name']),
             'sku_base' => ($data['sku_base'] ?? '') ?: null, 'category_id' => $data['category_id'],
             'short_description' => $data['short_description'] ?? null, 'description' => $data['description'] ?? null,
+            'meta_title' => $data['meta_title'] ?? null, 'meta_description' => $data['meta_description'] ?? null,
             'composition' => $data['composition'] ?? null, 'storage_conditions' => $data['storage_conditions'] ?? null,
             'shelf_life' => $data['shelf_life'] ?? null, 'visual_tone' => ($data['visual_tone'] ?? '') ?: 'smoke',
             'sort_order' => $data['sort_order'] ?? 0, 'is_featured' => $request->boolean('is_featured'),

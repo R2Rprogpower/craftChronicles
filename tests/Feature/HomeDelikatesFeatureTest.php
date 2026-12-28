@@ -624,6 +624,34 @@ class HomeDelikatesFeatureTest extends TestCase
         $this->assertSame(3, $fixed['commerce']['available_quantity']);
     }
 
+    public function test_seo_fields_slug_redirect_and_health_are_ready_for_standalone(): void
+    {
+        $category = Category::query()->firstOrFail();
+        $oldSlug = $category->slug;
+        $newSlug = $oldSlug.'-updated';
+        $this->loginAsStoreAdmin();
+
+        $this->patch("/denisnch1/admin/categories/{$category->id}", [
+            'name' => $category->name,
+            'slug' => $newSlug,
+            'meta_title' => 'SEO назва категорії',
+            'meta_description' => 'SEO опис категорії для пошукової видачі.',
+            'sort_order' => $category->sort_order,
+            'is_active' => 1,
+        ])->assertRedirect();
+
+        $this->get("/denisnch1/categories/{$oldSlug}")
+            ->assertMovedPermanently()
+            ->assertRedirect("/denisnch1/categories/{$newSlug}");
+        $this->get("/denisnch1/categories/{$newSlug}")
+            ->assertOk()
+            ->assertSee('SEO назва категорії', false)
+            ->assertSee('SEO опис категорії для пошукової видачі.', false);
+        $this->getJson('/denisnch1/up')
+            ->assertOk()
+            ->assertExactJson(['status' => 'ok']);
+    }
+
     private function loginAsStoreAdmin(): void
     {
         $this->post('/denisnch1/admin/login', [

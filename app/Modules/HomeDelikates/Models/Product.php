@@ -18,6 +18,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string|null $sku_base
  * @property string|null $short_description
  * @property string|null $description
+ * @property string|null $meta_title
+ * @property string|null $meta_description
  * @property string|null $composition
  * @property string|null $storage_conditions
  * @property string|null $shelf_life

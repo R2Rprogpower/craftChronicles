@@ -13,6 +13,6 @@
     @if($order->payment_status === 'pending' && $order->payment_link)<p><a href="{{ $order->payment_link }}" rel="noopener noreferrer">Перейти до оплати точної суми →</a></p>@endif
     @if($order->tracking_number)<p>ТТН: <strong>{{ $order->tracking_number }}</strong></p>@endif
     <h2>Склад</h2>
-    @foreach($order->items as $item)<div class="row"><span><strong>{{ $item->product_name }}</strong><br><small>бажано {{ $item->desired_weight_grams }} г{{ $item->actual_weight_grams !== null ? ', фактично '.$item->actual_weight_grams.' г' : '' }}</small></span><strong>{{ number_format(($item->final_line_total_minor ?? $item->estimated_line_total_minor)/100,2,',',' ') }} ₴</strong></div>@endforeach
+    @foreach($order->items as $item)<div class="row"><span><strong>{{ $item->product_name }}</strong><br><small>@if($item->desired_weight_grams === null){{ $item->quantity }} шт.@else бажано {{ $item->desired_weight_grams }} г{{ $item->actual_weight_grams !== null ? ', фактично '.$item->actual_weight_grams.' г' : '' }}@endif</small></span><strong>{{ number_format(($item->final_line_total_minor ?? $item->estimated_line_total_minor)/100,2,',',' ') }} ₴</strong></div>@endforeach
     <div class="total"><span>{{ $order->final_total_minor === null ? 'Орієнтовно' : 'Точний підсумок' }}</span><br><strong>{{ number_format(($order->final_total_minor ?? $order->estimated_total_minor)/100,2,',',' ') }} ₴</strong></div>
 </div></main></body></html>

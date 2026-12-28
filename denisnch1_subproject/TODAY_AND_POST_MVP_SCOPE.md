@@ -41,6 +41,11 @@ production без знания внутреннего устройства Craft
   зависимости, но не раскрывает конфигурацию;
 - убрать из production runtime демо-учётные записи и небезопасные defaults.
 
+Статус: кодовая часть прототипа выполнена, включая `/denisnch1/up`. Удаление
+prefix/namespace и production runtime defaults выполняется непосредственно в
+новом standalone repository, потому что эти изменения намеренно несовместимы с
+текущим CraftChronicles runtime.
+
 ### 2.3. Standalone-репозиторий
 
 - создать чистый Laravel 12 repository с только необходимыми зависимостями;

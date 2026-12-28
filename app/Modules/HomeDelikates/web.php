@@ -14,6 +14,7 @@ Route::prefix('denisnch1')->name('home-delikates.')->group(function (): void {
     Route::get('/products/{slug}', [StorefrontController::class, 'product'])->name('products.show');
     Route::get('/sitemap.xml', [StorefrontController::class, 'sitemap'])->name('sitemap');
     Route::get('/robots.txt', [StorefrontController::class, 'robots'])->name('robots');
+    Route::get('/up', [StorefrontController::class, 'health'])->name('health');
     Route::get('/images/{image}', [StorefrontController::class, 'image'])->name('product-images.show');
     Route::get('/api/catalog', [StorefrontController::class, 'catalog'])->name('catalog');
     Route::post('/api/orders', [StorefrontController::class, 'order'])->middleware('throttle:10,1')->name('orders.store');

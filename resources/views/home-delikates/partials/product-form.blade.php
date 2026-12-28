@@ -14,6 +14,8 @@
         <label>Порядок<input type="number" name="sort_order" min="0" value="{{ $product?->sort_order ?? 0 }}"></label>
         <label>Короткий опис<textarea name="short_description">{{ $product?->short_description }}</textarea></label>
         <label>Повний опис<textarea name="description">{{ $product?->description }}</textarea></label>
+        <label>SEO title<input name="meta_title" maxlength="180" value="{{ $product?->meta_title }}" placeholder="За замовчуванням — назва товару"></label>
+        <label>SEO description<textarea name="meta_description" maxlength="320" placeholder="За замовчуванням — короткий опис">{{ $product?->meta_description }}</textarea></label>
         <label>Склад<textarea name="composition">{{ $product?->composition }}</textarea></label>
         <label>Зберігання<input name="storage_conditions" value="{{ $product?->storage_conditions }}"></label>
         <label>Термін придатності<input name="shelf_life" value="{{ $product?->shelf_life }}"></label>

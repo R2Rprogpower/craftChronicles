@@ -13,6 +13,7 @@ use App\Modules\HomeDelikates\Models\Order;
 use App\Modules\HomeDelikates\Models\Product;
 use App\Modules\HomeDelikates\Models\ProductImage;
 use App\Modules\HomeDelikates\Models\ProductVariant;
+use App\Modules\HomeDelikates\Models\SlugRedirect;
 use App\Modules\HomeDelikates\Services\NotificationOutboxService;
 use App\Modules\HomeDelikates\Services\OrderWorkflowService;
 use Illuminate\Contracts\View\View;
@@ -39,20 +40,38 @@ class StorefrontController extends Controller
         return $this->storefrontView();
     }
 
-    public function category(string $slug): View
+    public function category(string $slug): View|\Illuminate\Http\RedirectResponse
     {
-        $category = Category::query()->where('slug', $slug)->where('is_active', true)->firstOrFail();
+        $category = Category::query()->where('slug', $slug)->where('is_active', true)->first();
+        if ($category === null) {
+            $redirect = SlugRedirect::query()->where('entity_type', 'category')->where('old_slug', $slug)->first();
+            $category = $redirect === null ? null : Category::query()->whereKey($redirect->entity_id)->where('is_active', true)->first();
+            abort_if($category === null, Response::HTTP_NOT_FOUND);
+
+            return redirect()->route('home-delikates.categories.show', $category->slug, Response::HTTP_MOVED_PERMANENTLY);
+        }
 
         return $this->storefrontView($category);
     }
 
-    public function product(string $slug): View
+    public function product(string $slug): View|\Illuminate\Http\RedirectResponse
     {
         $product = Product::query()
             ->where('slug', $slug)
             ->where('is_active', true)
             ->with(['category', 'images', 'variants' => fn ($query) => $query->where('is_active', true)])
-            ->firstOrFail();
+            ->first();
+        if ($product === null) {
+            $redirect = SlugRedirect::query()->where('entity_type', 'product')->where('old_slug', $slug)->first();
+            $product = $redirect === null ? null : Product::query()
+                ->whereKey($redirect->entity_id)
+                ->where('is_active', true)
+                ->with(['category', 'images', 'variants' => fn ($query) => $query->where('is_active', true)])
+                ->first();
+            abort_if($product === null, Response::HTTP_NOT_FOUND);
+
+            return redirect()->route('home-delikates.products.show', $product->slug, Response::HTTP_MOVED_PERMANENTLY);
+        }
 
         return $this->storefrontView(null, $product);
     }
@@ -79,6 +98,13 @@ class StorefrontController extends Controller
             : "User-agent: *\nDisallow: /\n";
 
         return response($body, Response::HTTP_OK, ['Content-Type' => 'text/plain; charset=UTF-8']);
+    }
+
+    public function health(): JsonResponse
+    {
+        DB::select('select 1');
+
+        return response()->json(['status' => 'ok']);
     }
 
     public function image(ProductImage $image): StreamedResponse
@@ -366,14 +392,14 @@ class StorefrontController extends Controller
         ];
 
         if ($category !== null) {
-            $title = $category->name.' — '.$store['name'];
-            $description = 'Категорія «'.$category->name.'» в інтернет-магазині '.$store['name'].'.';
+            $title = $category->meta_title ?: $category->name.' — '.$store['name'];
+            $description = $category->meta_description ?: 'Категорія «'.$category->name.'» в інтернет-магазині '.$store['name'].'.';
             $canonical = route('home-delikates.categories.show', $category->slug);
         }
 
         if ($product !== null) {
-            $title = $product->name.' — '.$store['name'];
-            $description = $product->short_description ?: $description;
+            $title = $product->meta_title ?: $product->name.' — '.$store['name'];
+            $description = $product->meta_description ?: ($product->short_description ?: $description);
             $canonical = route('home-delikates.products.show', $product->slug);
             $primaryImage = $product->images->sortByDesc('is_primary')->first();
             $image = $primaryImage === null ? $image : route('home-delikates.product-images.show', $primaryImage);

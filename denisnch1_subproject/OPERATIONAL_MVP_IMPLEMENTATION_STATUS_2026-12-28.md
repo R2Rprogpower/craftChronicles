@@ -118,7 +118,7 @@ product. Fixed/measured checkout, раздельные резервы и еди�
 После добавления reusable-store/SEO слоя повторно подтверждены: PHP syntax,
 Pint, PHPStan по `app/Modules/HomeDelikates`, Blade compilation, route listing,
 frontend production build и отсутствие внешних analytics/ad endpoints в built
-JavaScript. Расширенный HomeDelikates Feature-набор проходит **19 tests / 233
+JavaScript. Расширенный HomeDelikates Feature-набор проходит **20 tests / 244
 assertions**. Для локального прогона используется прямой PHPUnit с локальными
 `pdo_sqlite`/`sqlite3` extensions; `artisan test` нельзя использовать для этого
 окружения, поскольку его дочерний PHP-процесс теряет `-d extension=...`.
@@ -156,7 +156,16 @@ HomeDelikates и намеренно не редактировалось.
 
 ## 6. Граница перехода к standalone
 
-Прототип готов к извлечению после review текущего diff и решения о коммите.
+Прототип сохранён двумя локальными ветками:
+
+- `platform-from-master` — reusable single-store foundation, fixed/measured
+  checkout и operational MVP;
+- `denisnch1-standalone-ready` — Денис-специфичная готовность: редактируемые
+  SEO-поля, slug history с 301, health endpoint и финальная регрессия.
+
+Прототип готов к извлечению. Неопределёнными остаются только внешние решения,
+которые нельзя честно зафиксировать в коде без владельца: имя/owner нового
+репозитория, production/staging-домены, VPS и утверждённые юридические тексты.
 Следующий этап начинается с:
 
 1. создания чистого Laravel/React repository без route prefix `/denisnch1`;
