@@ -66,6 +66,23 @@ class NotificationOutboxService
         );
     }
 
+    public function orderNeedsAttention(Order $order, string $reason): void
+    {
+        $this->enqueue(
+            order: $order,
+            eventType: 'order.attention_required',
+            audience: 'admin',
+            channel: 'telegram',
+            recipient: null,
+            template: 'admin.order-attention-required.v1',
+            payload: [
+                'order_public_id' => $order->public_id,
+                'reason' => $reason,
+            ],
+            suffix: 'admin:'.$reason,
+        );
+    }
+
     /** @param array<string, mixed> $payload */
     private function enqueue(
         Order $order,

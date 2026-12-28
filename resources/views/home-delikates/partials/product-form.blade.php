@@ -1,6 +1,6 @@
 @php
     $editing = $product !== null;
-    $variants = $editing ? $product->variants : collect([(object)['label'=>'500 г','sku'=>'','weight_grams'=>500,'retail_price_minor'=>0,'wholesale_price_minor'=>null,'stock_quantity'=>null]]);
+    $variants = $editing ? $product->variants : collect([(object)['label'=>'Ваговий товар','sku'=>'','weight_grams'=>500,'retail_price_minor'=>0,'price_per_100g_minor'=>0,'wholesale_price_minor'=>null,'stock_quantity'=>null,'stock_grams'=>null,'reserved_grams'=>0,'sold_by_weight'=>true]]);
     $selectedOptions = $editing ? $product->attributeOptions->pluck('id')->all() : [];
 @endphp
 <form id="{{ $formId }}" method="post" enctype="multipart/form-data" action="{{ $editing ? route('home-delikates.admin.products.update', $product) : route('home-delikates.admin.products.store') }}" class="product-form">
@@ -27,11 +27,13 @@
         </label>
     </div>
     <div class="option-groups">@foreach($attributes as $attribute)<div class="option-group"><strong>{{ $attribute->name }}</strong>@foreach($attribute->options as $option)<label><input type="checkbox" name="attribute_options[]" value="{{ $option->id }}" @checked(in_array($option->id, $selectedOptions, true))> {{ $option->name }}</label>@endforeach</div>@endforeach</div>
-    <h3>Варіанти ваги / упаковки</h3>
+    <h3>Варіанти товару</h3>
     <div class="variant-list">@foreach($variants as $variant)<div class="variant-row">
         <label>Назва<input name="variant_label[]" value="{{ $variant->label }}" required></label><label>SKU<input name="variant_sku[]" value="{{ $variant->sku }}" required></label>
-        <label>Вага, г<input type="number" name="variant_weight[]" value="{{ $variant->weight_grams }}" min="1"></label><label>Ціна, ₴<input type="number" name="variant_price[]" value="{{ number_format($variant->retail_price_minor / 100, 2, '.', '') }}" step="0.01" min="0" required></label>
-        <label>Опт, ₴<input type="number" name="variant_wholesale_price[]" value="{{ $variant->wholesale_price_minor === null ? '' : number_format($variant->wholesale_price_minor / 100, 2, '.', '') }}" step="0.01" min="0"></label><label>Залишок<input type="number" name="variant_stock[]" value="{{ $variant->stock_quantity }}" min="0"></label>
+        <label>Режим продажу<select name="variant_sale_mode[]"><option value="measured" @selected($variant->sold_by_weight)>На вагу</option><option value="fixed" @selected(! $variant->sold_by_weight)>Штучно / упаковка</option></select></label>
+        <label>Базова вага, г<input type="number" name="variant_weight[]" value="{{ $variant->weight_grams }}" min="1"></label><label>Ціна базової ваги, ₴<input type="number" name="variant_price[]" value="{{ number_format($variant->retail_price_minor / 100, 2, '.', '') }}" step="0.01" min="0" required></label>
+        <label>Ціна за 100 г, ₴<input type="number" name="variant_price_per_100g[]" value="{{ $variant->price_per_100g_minor === null ? '' : number_format($variant->price_per_100g_minor / 100, 2, '.', '') }}" step="0.01" min="0.01"></label><label>Залишок, г<input type="number" name="variant_stock_grams[]" value="{{ $variant->stock_grams }}" min="0"></label>
+        <label>Залишок, шт.<input type="number" name="variant_stock[]" value="{{ $variant->stock_quantity }}" min="0"></label><input type="hidden" name="variant_wholesale_price[]" value="{{ $variant->wholesale_price_minor === null ? '' : number_format($variant->wholesale_price_minor / 100, 2, '.', '') }}">
         <button type="button" class="danger" data-remove-variant>×</button>
     </div>@endforeach</div>
     <div class="grid three"><button type="button" class="secondary" data-add-variant="{{ $formId }}">＋ Ще варіант</button><label class="check"><input type="checkbox" name="is_featured" value="1" @checked($product?->is_featured)> Рекомендований</label><label class="check"><input type="checkbox" name="is_active" value="1" @checked($product?->is_active ?? true)> Опублікований</label></div>

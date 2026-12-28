@@ -14,6 +14,7 @@ use App\Modules\HomeDelikates\Models\Product;
 use App\Modules\HomeDelikates\Models\ProductImage;
 use App\Modules\HomeDelikates\Models\ProductVariant;
 use App\Modules\HomeDelikates\Services\NotificationOutboxService;
+use App\Modules\HomeDelikates\Services\OrderWorkflowService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Filesystem\FilesystemAdapter;
@@ -28,11 +29,56 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class StorefrontController extends Controller
 {
-    public function __construct(private readonly NotificationOutboxService $notificationOutbox) {}
+    public function __construct(
+        private readonly NotificationOutboxService $notificationOutbox,
+        private readonly OrderWorkflowService $orderWorkflow,
+    ) {}
 
     public function index(): View
     {
-        return view('home-delikates.storefront');
+        return $this->storefrontView();
+    }
+
+    public function category(string $slug): View
+    {
+        $category = Category::query()->where('slug', $slug)->where('is_active', true)->firstOrFail();
+
+        return $this->storefrontView($category);
+    }
+
+    public function product(string $slug): View
+    {
+        $product = Product::query()
+            ->where('slug', $slug)
+            ->where('is_active', true)
+            ->with(['category', 'images', 'variants' => fn ($query) => $query->where('is_active', true)])
+            ->firstOrFail();
+
+        return $this->storefrontView(null, $product);
+    }
+
+    public function sitemap(): Response
+    {
+        $urls = collect([route('home-delikates.storefront')])
+            ->concat(Category::query()->where('is_active', true)->orderBy('id')->pluck('slug')->map(
+                fn (string $slug): string => route('home-delikates.categories.show', $slug)
+            ))
+            ->concat(Product::query()->where('is_active', true)->orderBy('id')->pluck('slug')->map(
+                fn (string $slug): string => route('home-delikates.products.show', $slug)
+            ));
+
+        return response(view('home-delikates.sitemap', ['urls' => $urls])->render(), Response::HTTP_OK, [
+            'Content-Type' => 'application/xml; charset=UTF-8',
+        ]);
+    }
+
+    public function robots(): Response
+    {
+        $body = config('home-delikates.seo.indexing_enabled')
+            ? "User-agent: *\nAllow: /denisnch1/\nDisallow: /denisnch1/admin\nDisallow: /denisnch1/api\nDisallow: /denisnch1/order\nSitemap: ".route('home-delikates.sitemap')."\n"
+            : "User-agent: *\nDisallow: /\n";
+
+        return response($body, Response::HTTP_OK, ['Content-Type' => 'text/plain; charset=UTF-8']);
     }
 
     public function image(ProductImage $image): StreamedResponse
@@ -59,6 +105,7 @@ class StorefrontController extends Controller
 
         $query = Product::query()
             ->where('is_active', true)
+            ->whereHas('variants', fn (Builder $builder) => $builder->where('is_active', true))
             ->with([
                 'category:id,name,slug',
                 'variants' => fn ($query) => $query->where('is_active', true),
@@ -87,10 +134,10 @@ class StorefrontController extends Controller
 
         match ($validated['sort'] ?? 'featured') {
             'price-asc' => $query->orderBy(
-                ProductVariant::query()->select('retail_price_minor')->whereColumn('hd_product_variants.product_id', 'hd_products.id')->orderBy('retail_price_minor')->limit(1)
+                ProductVariant::query()->selectRaw('CASE WHEN sold_by_weight = 1 THEN price_per_100g_minor ELSE retail_price_minor END')->whereColumn('hd_product_variants.product_id', 'hd_products.id')->where('is_active', true)->orderByRaw('CASE WHEN sold_by_weight = 1 THEN price_per_100g_minor ELSE retail_price_minor END')->limit(1)
             ),
             'price-desc' => $query->orderByDesc(
-                ProductVariant::query()->select('retail_price_minor')->whereColumn('hd_product_variants.product_id', 'hd_products.id')->orderBy('retail_price_minor')->limit(1)
+                ProductVariant::query()->selectRaw('CASE WHEN sold_by_weight = 1 THEN price_per_100g_minor ELSE retail_price_minor END')->whereColumn('hd_product_variants.product_id', 'hd_products.id')->where('is_active', true)->orderByRaw('CASE WHEN sold_by_weight = 1 THEN price_per_100g_minor ELSE retail_price_minor END')->limit(1)
             ),
             'name' => $query->orderBy('name'),
             default => $query->orderByDesc('is_featured')->orderBy('sort_order')->orderBy('name'),
@@ -99,12 +146,9 @@ class StorefrontController extends Controller
         $products = $query->get()->map(fn (Product $product): array => $this->productPayload($product));
 
         return response()->json([
-            'brand' => [
-                'name' => 'Вкусный узелёк',
-                'tagline' => 'Крафтові ковбаси та копченості від виробника',
-                'about' => '«Домашні Делікатеси» — офіційний магазин виробника натуральних ковбас та копченостей. Працюємо з 2007 року та бережемо справжній домашній смак.',
-            ],
-            'categories' => Category::query()->where('is_active', true)->withCount(['products' => fn ($query) => $query->where('is_active', true)])->orderBy('sort_order')->get(),
+            'brand' => config('home-delikates.store'),
+            'features' => config('home-delikates.features'),
+            'categories' => Category::query()->where('is_active', true)->whereHas('products.variants', fn (Builder $builder) => $builder->where('is_active', true))->withCount(['products' => fn ($query) => $query->where('is_active', true)->whereHas('variants', fn (Builder $builder) => $builder->where('is_active', true))])->orderBy('sort_order')->get(),
             'attributes' => Attribute::query()->where('is_filterable', true)->with('options')->orderBy('sort_order')->get(),
             'products' => $products,
         ]);
@@ -123,66 +167,43 @@ class StorefrontController extends Controller
             'comment' => ['nullable', 'string', 'max:2000'],
             'items' => ['required', 'array', 'min:1', 'max:50'],
             'items.*.variant_id' => ['required', 'integer', 'distinct', 'exists:hd_product_variants,id'],
-            'items.*.quantity' => ['required', 'integer', 'min:1', 'max:100'],
+            'items.*.desired_weight_grams' => ['nullable', 'integer', 'min:1', 'max:50000'],
+            'items.*.quantity' => ['nullable', 'integer', 'min:1', 'max:1000'],
+            'idempotency_key' => ['required', 'uuid'],
+            'delivery_method' => ['nullable', Rule::in(['nova_poshta_warehouse', 'nova_poshta_courier'])],
+            'payment_method' => ['nullable', Rule::in(['cod', 'manual_payment_link'])],
         ]);
 
         if ($validated['communication_channel'] === 'email' && filter_var($validated['communication_recipient'], FILTER_VALIDATE_EMAIL) === false) {
             abort(Response::HTTP_UNPROCESSABLE_ENTITY, 'Для email-сповіщень укажіть коректну email-адресу.');
         }
 
-        /** @var list<array{variant_id: int, quantity: int}> $items */
+        /** @var list<array{variant_id: int, desired_weight_grams?: int, quantity?: int}> $items */
         $items = $validated['items'];
 
-        $variants = ProductVariant::query()
-            ->with('product:id,name,is_active,deleted_at')
-            ->whereIn('id', array_column($items, 'variant_id'))
-            ->where('is_active', true)
-            ->get()
-            ->keyBy('id');
-
-        abort_if($variants->count() !== count($items), Response::HTTP_UNPROCESSABLE_ENTITY, 'Один із товарів уже недоступний.');
-
-        $order = DB::transaction(function () use ($validated, $variants, $items): Order {
-            $subtotal = 0;
-            foreach ($items as $item) {
-                $subtotal += $variants[$item['variant_id']]->retail_price_minor * $item['quantity'];
-            }
-
-            $order = Order::query()->create([
-                'public_id' => (string) Str::uuid(),
-                'customer_name' => $validated['customer_name'],
-                'phone' => $validated['phone'],
-                'email' => $validated['email'] ?? null,
-                'communication_channel' => $validated['communication_channel'],
-                'communication_recipient' => $validated['communication_recipient'],
-                'communication_fallback' => $validated['communication_channel'] === 'sms' ? null : 'sms',
-                'city' => $validated['city'],
-                'warehouse' => $validated['warehouse'],
-                'comment' => $validated['comment'] ?? null,
-                'subtotal_minor' => $subtotal,
-            ]);
-
-            foreach ($items as $item) {
-                $variant = $variants[$item['variant_id']];
-                $order->items()->create([
-                    'variant_id' => $variant->id,
-                    'sku' => $variant->sku,
-                    'product_name' => $variant->product->name,
-                    'variant_label' => $variant->label,
-                    'unit_price_minor' => $variant->retail_price_minor,
-                    'quantity' => $item['quantity'],
-                    'line_total_minor' => $variant->retail_price_minor * $item['quantity'],
-                ]);
-            }
-
-            $this->notificationOutbox->orderCreated($order);
-
-            return $order;
-        });
+        $order = $this->orderWorkflow->create([
+            'public_id' => (string) Str::uuid(),
+            'idempotency_key' => $validated['idempotency_key'],
+            'customer_name' => $validated['customer_name'],
+            'phone' => $validated['phone'],
+            'email' => $validated['email'] ?? null,
+            'communication_channel' => $validated['communication_channel'],
+            'communication_recipient' => $validated['communication_recipient'],
+            'communication_fallback' => $validated['communication_channel'] === 'sms' ? null : 'sms',
+            'city' => $validated['city'],
+            'warehouse' => $validated['warehouse'],
+            'delivery_method' => $validated['delivery_method'] ?? 'nova_poshta_warehouse',
+            'payment_method' => $validated['payment_method'] ?? 'cod',
+            'comment' => $validated['comment'] ?? null,
+        ], $items);
 
         return response()->json([
             'message' => 'Замовлення прийнято. Менеджер зв’яжеться з вами для підтвердження.',
-            'order' => ['public_id' => $order->public_id, 'total_minor' => $order->subtotal_minor],
+            'order' => [
+                'public_id' => $order->public_id,
+                'total_minor' => $order->estimated_total_minor,
+                'status_url' => route('home-delikates.orders.status', $order->public_id),
+            ],
         ], Response::HTTP_CREATED);
     }
 
@@ -201,6 +222,61 @@ class StorefrontController extends Controller
         B2bInquiry::query()->create($validated);
 
         return response()->json(['message' => 'Дякуємо! Менеджер зв’яжеться з вами щодо співпраці.'], Response::HTTP_CREATED);
+    }
+
+    public function orderStatus(string $publicId): View
+    {
+        $order = Order::query()->where('public_id', $publicId)->with('items')->firstOrFail();
+
+        return view('home-delikates.order-status', compact('order'));
+    }
+
+    public function legal(string $document): View
+    {
+        $documents = [
+            'contacts' => [
+                'title' => 'Контакти',
+                'sections' => [
+                    ['Як зв’язатися', 'Телефон: +38 050 138 70. Графік консультацій: понеділок–п’ятниця, 11:00–16:00.'],
+                    ['Замовлення', 'Після оформлення менеджер зв’яжеться обраним каналом і підтвердить наявність, фактичну вагу, остаточну суму та умови відправлення.'],
+                ],
+            ],
+            'privacy' => [
+                'title' => 'Політика конфіденційності',
+                'sections' => [
+                    ['Які дані потрібні', 'Для обробки замовлення зберігаються ім’я, телефон, за потреби email, обраний канал зв’язку, місто, відділення доставки та склад замовлення.'],
+                    ['Навіщо вони використовуються', 'Дані використовуються лише для підтвердження, комплектації, оплати, доставки та вирішення звернень щодо замовлення.'],
+                    ['Важливо', 'Строки зберігання, юридична особа-контролер і порядок відкликання згоди мають бути затверджені власником до публічного запуску.'],
+                ],
+            ],
+            'delivery-payment' => [
+                'title' => 'Доставка та оплата',
+                'sections' => [
+                    ['Доставка', 'Перший MVP використовує ручне оформлення доставки Новою поштою. Менеджер перевіряє відділення та додає номер ТТН після відправлення.'],
+                    ['Оплата', 'Доступні післяплата або ручне платіжне посилання. Онлайн-оплата на сайті не списується, доки не підключено та не перевірено платіжного провайдера.'],
+                    ['Ваговий товар', 'Сума в кошику орієнтовна. Після зважування менеджер фіксує фактичну вагу та остаточну суму. Відхилення понад ±20% потребує погодження або іншого зафіксованого рішення.'],
+                ],
+            ],
+            'returns' => [
+                'title' => 'Повернення та звернення',
+                'sections' => [
+                    ['Звернення', 'Якщо з товаром або доставкою виникла проблема, зв’яжіться з менеджером і збережіть упаковку, ТТН та фото стану посилки.'],
+                    ['Рішення', 'Менеджер реєструє звернення та погоджує доступний варіант: уточнення, заміну, повторну доставку або повернення коштів згідно із законодавством і затвердженою політикою продавця.'],
+                    ['Важливо', 'Остаточні строки, винятки для харчових продуктів і реквізити продавця має затвердити власник або юрист до публічного запуску.'],
+                ],
+            ],
+            'offer' => [
+                'title' => 'Публічна оферта',
+                'sections' => [
+                    ['Статус документа', 'Це технічна сторінка прототипу, а не чинна публічна оферта.'],
+                    ['Перед запуском', 'Власник або юрист має додати реквізити продавця, порядок укладення договору, умови оплати й доставки, відповідальність сторін, повернення та обробку персональних даних.'],
+                ],
+            ],
+        ];
+
+        abort_unless(isset($documents[$document]), Response::HTTP_NOT_FOUND);
+
+        return view('home-delikates.legal', ['document' => $documents[$document]]);
     }
 
     public function callbackRequest(Request $request): JsonResponse
@@ -250,7 +326,20 @@ class StorefrontController extends Controller
             'visual_tone' => $product->visual_tone,
             'is_featured' => $product->is_featured,
             'category' => $product->category,
-            'variants' => $product->variants,
+            'variants' => $product->variants->map(fn (ProductVariant $variant) => [
+                ...$variant->toArray(),
+                'available_grams' => $variant->available_grams,
+                'available_quantity' => $variant->available_quantity,
+                'commerce' => [
+                    'sale_mode' => $variant->sold_by_weight ? 'measured' : 'fixed',
+                    'unit' => $variant->sold_by_weight ? 'g' : 'piece',
+                    'price_basis_quantity' => $variant->sold_by_weight ? 100 : 1,
+                    'price_minor' => $variant->sold_by_weight ? $variant->price_per_100g_minor : $variant->retail_price_minor,
+                    'minimum_quantity' => $variant->sold_by_weight ? $variant->minimum_order_grams : 1,
+                    'quantity_step' => $variant->sold_by_weight ? $variant->weight_step_grams : 1,
+                    'available_quantity' => $variant->sold_by_weight ? $variant->available_grams : $variant->available_quantity,
+                ],
+            ]),
             'images' => $product->images->map(fn ($image) => [
                 'id' => $image->id,
                 'url' => route('home-delikates.product-images.show', $image),
@@ -258,5 +347,56 @@ class StorefrontController extends Controller
             ]),
             'options' => $product->attributeOptions,
         ];
+    }
+
+    private function storefrontView(?Category $category = null, ?Product $product = null): View
+    {
+        /** @var array<string, mixed> $store */
+        $store = config('home-delikates.store');
+        $title = (string) config('home-delikates.seo.title');
+        $description = (string) config('home-delikates.seo.description');
+        $canonical = route('home-delikates.storefront');
+        $image = ($store['social_image'] ?? null) ?: asset('images/home-delikates-logo.png');
+        $schema = [
+            '@context' => 'https://schema.org',
+            '@type' => 'Organization',
+            'name' => $store['name'],
+            'url' => $canonical,
+            'telephone' => $store['phone'],
+        ];
+
+        if ($category !== null) {
+            $title = $category->name.' — '.$store['name'];
+            $description = 'Категорія «'.$category->name.'» в інтернет-магазині '.$store['name'].'.';
+            $canonical = route('home-delikates.categories.show', $category->slug);
+        }
+
+        if ($product !== null) {
+            $title = $product->name.' — '.$store['name'];
+            $description = $product->short_description ?: $description;
+            $canonical = route('home-delikates.products.show', $product->slug);
+            $primaryImage = $product->images->sortByDesc('is_primary')->first();
+            $image = $primaryImage === null ? $image : route('home-delikates.product-images.show', $primaryImage);
+            $variant = $product->variants->first();
+            $schema = [
+                '@context' => 'https://schema.org',
+                '@type' => 'Product',
+                'name' => $product->name,
+                'description' => $description,
+                'image' => [$image],
+                'sku' => $variant?->sku,
+                'offers' => $variant === null ? null : [
+                    '@type' => 'Offer',
+                    'priceCurrency' => $store['currency'],
+                    'price' => number_format(((int) ($variant->price_per_100g_minor ?? $variant->retail_price_minor)) / 100, 2, '.', ''),
+                    'availability' => 'https://schema.org/InStock',
+                    'url' => $canonical,
+                ],
+            ];
+        }
+
+        return view('home-delikates.storefront', compact(
+            'store', 'title', 'description', 'canonical', 'image', 'schema', 'category', 'product'
+        ));
     }
 }

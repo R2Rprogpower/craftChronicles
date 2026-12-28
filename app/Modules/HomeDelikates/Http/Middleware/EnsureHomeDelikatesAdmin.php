@@ -16,6 +16,11 @@ class EnsureHomeDelikatesAdmin
             return redirect()->guest(route('home-delikates.admin.login'));
         }
 
+        if (! in_array($request->session()->get('home_delikates_admin_role'), ['owner', 'manager'], true)) {
+            $request->session()->put('home_delikates_admin_role', 'owner');
+            $request->session()->put('home_delikates_admin_username', (string) config('home-delikates.admin_username'));
+        }
+
         return $next($request);
     }
 }

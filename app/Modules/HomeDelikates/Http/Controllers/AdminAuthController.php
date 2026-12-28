@@ -13,6 +13,10 @@ class AdminAuthController extends Controller
 {
     private const SESSION_KEY = 'home_delikates_admin_authenticated';
 
+    private const ROLE_KEY = 'home_delikates_admin_role';
+
+    private const USERNAME_KEY = 'home_delikates_admin_username';
+
     public function create(Request $request): View|RedirectResponse
     {
         if ($request->session()->get(self::SESSION_KEY) === true) {
@@ -29,16 +33,21 @@ class AdminAuthController extends Controller
             'password' => ['required', 'string', 'max:255'],
         ]);
 
-        $validUsername = hash_equals(
+        $validOwnerUsername = hash_equals(
             (string) config('home-delikates.admin_username'),
             $credentials['username']
         );
-        $validPassword = hash_equals(
+        $validOwnerPassword = hash_equals(
             (string) config('home-delikates.admin_password_hash'),
             hash('sha256', $credentials['password'])
         );
+        $managerUsername = (string) config('home-delikates.manager_username');
+        $managerHash = (string) config('home-delikates.manager_password_hash');
+        $validManager = $managerUsername !== '' && $managerHash !== ''
+            && hash_equals($managerUsername, $credentials['username'])
+            && hash_equals($managerHash, hash('sha256', $credentials['password']));
 
-        if (! $validUsername || ! $validPassword) {
+        if ((! $validOwnerUsername || ! $validOwnerPassword) && ! $validManager) {
             return back()
                 ->withErrors(['username' => 'Невірний логін або пароль.'])
                 ->onlyInput('username');
@@ -46,13 +55,15 @@ class AdminAuthController extends Controller
 
         $request->session()->regenerate();
         $request->session()->put(self::SESSION_KEY, true);
+        $request->session()->put(self::ROLE_KEY, $validManager ? 'manager' : 'owner');
+        $request->session()->put(self::USERNAME_KEY, $credentials['username']);
 
         return redirect()->intended(route('home-delikates.admin.index'));
     }
 
     public function destroy(Request $request): RedirectResponse
     {
-        $request->session()->forget(self::SESSION_KEY);
+        $request->session()->forget([self::SESSION_KEY, self::ROLE_KEY, self::USERNAME_KEY]);
         $request->session()->regenerateToken();
 
         return redirect()->route('home-delikates.admin.login');

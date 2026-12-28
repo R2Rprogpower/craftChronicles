@@ -10,10 +10,15 @@ use App\Modules\HomeDelikates\Models\AttributeOption;
 use App\Modules\HomeDelikates\Models\B2bInquiry;
 use App\Modules\HomeDelikates\Models\CallbackRequest;
 use App\Modules\HomeDelikates\Models\Category;
+use App\Modules\HomeDelikates\Models\Customer;
+use App\Modules\HomeDelikates\Models\InventoryMovement;
 use App\Modules\HomeDelikates\Models\NotificationChannel;
 use App\Modules\HomeDelikates\Models\NotificationOutbox;
 use App\Modules\HomeDelikates\Models\Order;
+use App\Modules\HomeDelikates\Models\OrderEvent;
 use App\Modules\HomeDelikates\Models\Product;
+use App\Modules\HomeDelikates\Models\ProductVariant;
+use App\Modules\HomeDelikates\Services\OrderWorkflowService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -24,6 +29,8 @@ use Illuminate\Validation\ValidationException;
 
 class AdminController extends Controller
 {
+    public function __construct(private readonly OrderWorkflowService $orderWorkflow) {}
+
     public function index(): View
     {
         return $this->adminView('dashboard', 'Огляд', [
@@ -81,7 +88,7 @@ class AdminController extends Controller
 
     public function showOrder(Order $order): View
     {
-        $order->load(['items', 'notifications']);
+        $order->load(['items', 'notifications', 'events']);
 
         return $this->adminView('order', 'Замовлення '.substr($order->public_id, 0, 8), compact('order'));
     }
@@ -109,6 +116,8 @@ class AdminController extends Controller
 
     public function integrations(): View
     {
+        $this->requireOwner(request());
+
         return $this->adminView('integrations', 'Інтеграції', [
             'channels' => NotificationChannel::query()->orderBy('audience')->orderBy('display_name')->get(),
             'secretConfigured' => [
@@ -124,12 +133,17 @@ class AdminController extends Controller
 
     public function inventory(): View
     {
-        return $this->adminView('placeholder', 'Залишки', ['description' => 'Тут буде облік вагових залишків, резервів і ручних коригувань.']);
+        return $this->adminView('inventory', 'Залишки', [
+            'variants' => ProductVariant::query()->with('product')->where('sold_by_weight', true)->orderBy('product_id')->get(),
+            'movements' => InventoryMovement::query()->with(['variant.product', 'order'])->latest()->limit(80)->get(),
+        ]);
     }
 
     public function customers(): View
     {
-        return $this->adminView('placeholder', 'Клієнти', ['description' => 'Тут будуть контакти, канали зв’язку, історія замовлень і обмеження після неотриманої посилки.']);
+        return $this->adminView('customers', 'Клієнти', [
+            'customers' => Customer::query()->withCount('orders')->latest()->paginate(40)->withQueryString(),
+        ]);
     }
 
     public function claims(): View
@@ -139,17 +153,26 @@ class AdminController extends Controller
 
     public function team(): View
     {
-        return $this->adminView('placeholder', 'Команда та ролі', ['description' => 'Тут будуть облікові записи owner/manager і матриця дозволів.']);
+        $this->requireOwner(request());
+
+        return $this->adminView('team', 'Команда та ролі', [
+            'ownerUsername' => config('home-delikates.admin_username'),
+            'managerUsername' => config('home-delikates.manager_username'),
+        ]);
     }
 
     public function settings(): View
     {
+        $this->requireOwner(request());
+
         return $this->adminView('placeholder', 'Налаштування', ['description' => 'Тут будуть календар, правила пакування, контент і feature flags магазину.']);
     }
 
     public function audit(): View
     {
-        return $this->adminView('placeholder', 'Аудит', ['description' => 'Тут буде журнал змін замовлень, залишків, інтеграцій і дій адміністраторів.']);
+        return $this->adminView('audit', 'Аудит', [
+            'events' => OrderEvent::query()->with('order')->latest()->paginate(50)->withQueryString(),
+        ]);
     }
 
     public function storeCategory(Request $request): RedirectResponse
@@ -245,10 +268,65 @@ class AdminController extends Controller
         $data = $request->validate([
             'status' => ['required', Rule::in(['awaiting_confirmation', 'confirmed', 'preparing', 'ready_to_ship', 'shipped', 'completed', 'cancelled'])],
             'payment_status' => ['required', Rule::in(['not_required', 'pending', 'paid', 'failed', 'refunded'])],
+            'delivery_method' => ['nullable', Rule::in(['nova_poshta_warehouse', 'nova_poshta_courier'])],
+            'tracking_number' => ['nullable', 'string', 'max:80'],
+            'payment_method' => ['nullable', Rule::in(['cod', 'manual_payment_link'])],
+            'payment_link' => ['nullable', 'url', 'max:1000'],
         ]);
+        $old = $order->only(['status', 'payment_status']);
         $order->update($data);
+        $order->events()->create([
+            'event_type' => 'order.status_changed',
+            'actor' => $this->actor(),
+            'old_values' => $old,
+            'new_values' => $data,
+        ]);
+        if ($data['status'] === 'cancelled') {
+            $this->orderWorkflow->releaseReservation($order, $this->actor(), 'Замовлення скасовано адміністратором');
+        }
 
         return back()->with('success', 'Статус замовлення оновлено.');
+    }
+
+    public function weighOrder(Request $request, Order $order): RedirectResponse
+    {
+        $data = $request->validate([
+            'items' => ['required', 'array'],
+            'items.*.actual_weight_grams' => ['required', 'integer', 'min:0', 'max:50000'],
+            'items.*.exception_resolution' => ['nullable', Rule::in(['customer_approved', 'replaced', 'removed', 'customer_unreachable', 'hold'])],
+            'items.*.manager_note' => ['nullable', 'string', 'max:2000'],
+        ]);
+        /** @var array<int, array{actual_weight_grams: int, exception_resolution: string|null, manager_note: string|null}> $measurements */
+        $measurements = [];
+        /** @var array<string|int, array<string, mixed>> $submittedItems */
+        $submittedItems = $data['items'];
+        foreach ($submittedItems as $id => $item) {
+            $measurements[(int) $id] = [
+                'actual_weight_grams' => (int) $item['actual_weight_grams'],
+                'exception_resolution' => isset($item['exception_resolution']) && is_string($item['exception_resolution']) ? $item['exception_resolution'] : null,
+                'manager_note' => isset($item['manager_note']) && is_string($item['manager_note']) ? $item['manager_note'] : null,
+            ];
+        }
+        $this->orderWorkflow->finalizeWeights($order, $measurements, $this->actor());
+
+        return back()->with('success', 'Фактичну вагу та підсумок зафіксовано.');
+    }
+
+    public function updateInventory(Request $request, ProductVariant $variant): RedirectResponse
+    {
+        $this->requireOwner($request);
+        $data = $request->validate([
+            'stock_grams' => ['required', 'integer', 'min:0', 'max:100000000'],
+            'reason' => ['required', 'string', 'max:240'],
+        ]);
+        $this->orderWorkflow->adjustInventory(
+            $variant,
+            (int) $data['stock_grams'],
+            $this->actor(),
+            $data['reason'],
+        );
+
+        return back()->with('success', 'Залишок скориговано та записано в аудит.');
     }
 
     public function updateInquiry(Request $request, B2bInquiry $inquiry): RedirectResponse
@@ -269,6 +347,7 @@ class AdminController extends Controller
 
     public function updateNotificationChannel(Request $request, NotificationChannel $notificationChannel): RedirectResponse
     {
+        $this->requireOwner($request);
         $data = $request->validate([
             'public_identifier' => ['nullable', 'string', 'max:180'],
             'destination_id' => ['nullable', 'string', 'max:180'],
@@ -288,6 +367,20 @@ class AdminController extends Controller
         ]);
 
         return back()->with('success', 'Налаштування каналу збережено.');
+    }
+
+    public function updateCustomer(Request $request, Customer $customer): RedirectResponse
+    {
+        $this->requireOwner($request);
+        $data = $request->validate([
+            'cod_restriction_reason' => ['nullable', 'string', 'max:240', Rule::requiredIf($request->boolean('cod_restricted'))],
+        ]);
+        $customer->update([
+            'cod_restricted' => $request->boolean('cod_restricted'),
+            'cod_restriction_reason' => $request->boolean('cod_restricted') ? $data['cod_restriction_reason'] : null,
+        ]);
+
+        return back()->with('success', 'Обмеження клієнта оновлено.');
     }
 
     /** @return array<string, mixed> */
@@ -315,6 +408,8 @@ class AdminController extends Controller
             'variant_label.*' => ['required', 'string', 'max:100'],
             'variant_sku' => ['required', 'array', 'min:1', 'max:20'],
             'variant_sku.*' => ['required', 'string', 'max:100'],
+            'variant_sale_mode' => ['nullable', 'array', 'min:1', 'max:20'],
+            'variant_sale_mode.*' => ['required', Rule::in(['measured', 'fixed'])],
             'variant_weight' => ['required', 'array', 'min:1', 'max:20'],
             'variant_weight.*' => ['nullable', 'integer', 'min:1'],
             'variant_price' => ['required', 'array', 'min:1', 'max:20'],
@@ -323,6 +418,10 @@ class AdminController extends Controller
             'variant_wholesale_price.*' => ['nullable', 'numeric', 'min:0'],
             'variant_stock' => ['required', 'array', 'min:1', 'max:20'],
             'variant_stock.*' => ['nullable', 'integer', 'min:0'],
+            'variant_price_per_100g' => ['required', 'array', 'min:1', 'max:20'],
+            'variant_price_per_100g.*' => ['nullable', 'numeric', 'min:0.01'],
+            'variant_stock_grams' => ['required', 'array', 'min:1', 'max:20'],
+            'variant_stock_grams.*' => ['nullable', 'integer', 'min:0'],
         ]);
 
         return [
@@ -349,14 +448,26 @@ class AdminController extends Controller
 
             $product->variants()->delete();
             foreach ($request->input('variant_label', []) as $index => $label) {
+                $soldByWeight = $request->input("variant_sale_mode.{$index}", 'measured') !== 'fixed';
+                $retailPrice = (int) round(((float) $request->input("variant_price.{$index}")) * 100);
                 $product->variants()->create([
                     'label' => $label, 'sku' => $request->input("variant_sku.{$index}"),
                     'weight_grams' => $request->input("variant_weight.{$index}") ?: null,
-                    'retail_price_minor' => (int) round(((float) $request->input("variant_price.{$index}")) * 100),
+                    'retail_price_minor' => $retailPrice,
                     'wholesale_price_minor' => $request->input("variant_wholesale_price.{$index}") === null || $request->input("variant_wholesale_price.{$index}") === ''
                         ? null : (int) round(((float) $request->input("variant_wholesale_price.{$index}")) * 100),
                     'stock_quantity' => $request->input("variant_stock.{$index}") === null || $request->input("variant_stock.{$index}") === ''
                         ? null : (int) $request->input("variant_stock.{$index}"),
+                    'sold_by_weight' => $soldByWeight,
+                    'price_per_100g_minor' => $soldByWeight
+                        ? (int) round(((float) $request->input("variant_price_per_100g.{$index}")) * 100)
+                        : null,
+                    'minimum_order_grams' => $soldByWeight ? 300 : 1,
+                    'weight_step_grams' => $soldByWeight ? 100 : 1,
+                    'stock_grams' => ! $soldByWeight || $request->input("variant_stock_grams.{$index}") === null || $request->input("variant_stock_grams.{$index}") === ''
+                        ? null : (int) $request->input("variant_stock_grams.{$index}"),
+                    'reserved_grams' => 0,
+                    'reserved_quantity' => 0,
                     'minimum_quantity' => 1, 'is_active' => true,
                 ]);
             }
@@ -398,5 +509,15 @@ class AdminController extends Controller
             'categories' => Category::query()->orderBy('sort_order')->get(),
             'attributes' => Attribute::query()->with('options')->orderBy('sort_order')->get(),
         ]);
+    }
+
+    private function actor(): string
+    {
+        return (string) request()->session()->get('home_delikates_admin_username', config('home-delikates.admin_username'));
+    }
+
+    private function requireOwner(Request $request): void
+    {
+        abort_unless($request->session()->get('home_delikates_admin_role') === 'owner', 403, 'Ця дія доступна лише власнику.');
     }
 }

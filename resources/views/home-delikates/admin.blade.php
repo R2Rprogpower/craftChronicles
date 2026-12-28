@@ -22,8 +22,6 @@
             <a href="{{ route('home-delikates.admin.orders.index') }}" @class(['active'=>request()->routeIs('home-delikates.admin.orders.*')])>▣ Замовлення</a>
             <a href="{{ route('home-delikates.admin.customers.index') }}" @class(['active'=>request()->routeIs('home-delikates.admin.customers.*')])>◎ Клієнти</a>
             <a href="{{ route('home-delikates.admin.callbacks.index') }}" @class(['active'=>request()->routeIs('home-delikates.admin.callbacks.*')])>☎ Передзвонити</a>
-            <a href="{{ route('home-delikates.admin.claims.index') }}" @class(['active'=>request()->routeIs('home-delikates.admin.claims.*')])>◇ Претензії</a>
-            <a href="{{ route('home-delikates.admin.inquiries.index') }}" @class(['active'=>request()->routeIs('home-delikates.admin.inquiries.*')])>↗ B2B-заявки</a>
             <div class="nav-label">Каталог</div>
             <a href="{{ route('home-delikates.admin.products.index') }}" @class(['active'=>request()->routeIs('home-delikates.admin.products.*')])>▤ Товари</a>
             <a href="{{ route('home-delikates.admin.categories.index') }}" @class(['active'=>request()->routeIs('home-delikates.admin.categories.*')])>◈ Категорії</a>
@@ -31,9 +29,9 @@
             <a href="{{ route('home-delikates.admin.inventory.index') }}" @class(['active'=>request()->routeIs('home-delikates.admin.inventory.*')])>▥ Залишки</a>
             <div class="nav-label">Система</div>
             <a href="{{ route('home-delikates.admin.notifications.index') }}" @class(['active'=>request()->routeIs('home-delikates.admin.notifications.*')])>◉ Сповіщення</a>
-            <a href="{{ route('home-delikates.admin.integrations.index') }}" @class(['active'=>request()->routeIs('home-delikates.admin.integrations.*')])>⚙ Інтеграції</a>
+            @if(session('home_delikates_admin_role','owner') === 'owner')<a href="{{ route('home-delikates.admin.integrations.index') }}" @class(['active'=>request()->routeIs('home-delikates.admin.integrations.*')])>⚙ Інтеграції</a>
             <a href="{{ route('home-delikates.admin.team.index') }}" @class(['active'=>request()->routeIs('home-delikates.admin.team.*')])>♙ Команда та ролі</a>
-            <a href="{{ route('home-delikates.admin.settings.index') }}" @class(['active'=>request()->routeIs('home-delikates.admin.settings.*')])>☷ Налаштування</a>
+            @endif
             <a href="{{ route('home-delikates.admin.audit.index') }}" @class(['active'=>request()->routeIs('home-delikates.admin.audit.*')])>◌ Аудит</a>
         </nav>
         <div class="sidebar-footer"><a href="{{ route('home-delikates.storefront') }}">Відкрити магазин</a><form method="post" action="{{ route('home-delikates.admin.logout') }}">@csrf<button type="submit">Вийти</button></form></div>

@@ -10,11 +10,19 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('denisnch1')->name('home-delikates.')->group(function (): void {
     Route::get('/', [StorefrontController::class, 'index'])->name('storefront');
+    Route::get('/categories/{slug}', [StorefrontController::class, 'category'])->name('categories.show');
+    Route::get('/products/{slug}', [StorefrontController::class, 'product'])->name('products.show');
+    Route::get('/sitemap.xml', [StorefrontController::class, 'sitemap'])->name('sitemap');
+    Route::get('/robots.txt', [StorefrontController::class, 'robots'])->name('robots');
     Route::get('/images/{image}', [StorefrontController::class, 'image'])->name('product-images.show');
     Route::get('/api/catalog', [StorefrontController::class, 'catalog'])->name('catalog');
     Route::post('/api/orders', [StorefrontController::class, 'order'])->middleware('throttle:10,1')->name('orders.store');
     Route::post('/api/b2b', [StorefrontController::class, 'b2b'])->middleware('throttle:5,1')->name('b2b.store');
     Route::post('/api/callback-requests', [StorefrontController::class, 'callbackRequest'])->middleware('throttle:5,1')->name('callbacks.store');
+    Route::get('/order/{publicId}', [StorefrontController::class, 'orderStatus'])->name('orders.status');
+    Route::get('/legal/{document}', [StorefrontController::class, 'legal'])
+        ->whereIn('document', ['contacts', 'privacy', 'delivery-payment', 'returns', 'offer'])
+        ->name('legal.show');
 
     Route::prefix('admin')->name('admin.')->group(function (): void {
         Route::get('/login', [AdminAuthController::class, 'create'])->name('login');
@@ -49,6 +57,9 @@ Route::prefix('denisnch1')->name('home-delikates.')->group(function (): void {
             Route::patch('/products/{product}', [AdminController::class, 'updateProduct'])->name('products.update');
             Route::delete('/products/{product}', [AdminController::class, 'destroyProduct'])->name('products.destroy');
             Route::patch('/orders/{order}', [AdminController::class, 'updateOrder'])->name('orders.update');
+            Route::patch('/orders/{order}/weigh', [AdminController::class, 'weighOrder'])->name('orders.weigh');
+            Route::patch('/inventory/{variant}', [AdminController::class, 'updateInventory'])->name('inventory.update');
+            Route::patch('/customers/{customer}', [AdminController::class, 'updateCustomer'])->name('customers.update');
             Route::patch('/inquiries/{inquiry}', [AdminController::class, 'updateInquiry'])->name('inquiries.update');
             Route::patch('/callbacks/{callbackRequest}', [AdminController::class, 'updateCallback'])->name('callbacks.update');
             Route::patch('/integrations/{notificationChannel}', [AdminController::class, 'updateNotificationChannel'])->name('integrations.update');

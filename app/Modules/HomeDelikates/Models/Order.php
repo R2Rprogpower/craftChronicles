@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\HomeDelikates\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
@@ -18,6 +19,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $customer_name
  * @property string $currency
  * @property int $subtotal_minor
+ * @property int $estimated_total_minor
+ * @property int|null $final_total_minor
+ * @property string $reservation_status
+ * @property string $fulfillment_status
+ * @property string $phone
+ * @property string $payment_method
+ * @property string|null $idempotency_hash
  * @property-read \Illuminate\Database\Eloquent\Collection<int, OrderItem> $items
  */
 class Order extends Model
@@ -36,5 +44,23 @@ class Order extends Model
     public function notifications(): HasMany
     {
         return $this->hasMany(NotificationOutbox::class);
+    }
+
+    /** @return HasMany<OrderEvent, $this> */
+    public function events(): HasMany
+    {
+        return $this->hasMany(OrderEvent::class);
+    }
+
+    /** @return HasMany<InventoryMovement, $this> */
+    public function inventoryMovements(): HasMany
+    {
+        return $this->hasMany(InventoryMovement::class);
+    }
+
+    /** @return BelongsTo<Customer, $this> */
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
     }
 }

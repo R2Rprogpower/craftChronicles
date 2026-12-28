@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Вхід до адміністрування — Вкусный узелёк</title>
+    <title>Вхід до адміністрування — Домашні делікатеси</title>
     <style>
         :root { color-scheme: light; --ink:#261b16; --wine:#6e231f; --cream:#faf5eb; --line:#dfd4c3; }
         * { box-sizing:border-box; }
